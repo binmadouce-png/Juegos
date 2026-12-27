@@ -1,0 +1,1211 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <title>Studio Track 3D</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js" onerror="window.__threeFailed = true;"></script>
+  <style>
+    * {
+      box-sizing: border-box;
+      -webkit-tap-highlight-color: transparent;
+      user-select: none;
+    }
+    html, body {
+      margin: 0;
+      padding: 0;
+      width: 100%;
+      height: 100%;
+      overflow: hidden;
+      background: #f8fafc;
+      font-family: 'Inter', system-ui, -apple-system, sans-serif;
+      color: #0f172a;
+      touch-action: none;
+    }
+    #canvas-wrap {
+      position: fixed;
+      inset: 0;
+      z-index: 1;
+    }
+    canvas {
+      display: block;
+      width: 100%;
+      height: 100%;
+    }
+    .glass {
+      background: rgba(255, 255, 255, 0.92);
+      backdrop-filter: blur(12px);
+      border: 1px solid rgba(15, 23, 42, 0.12);
+      box-shadow: 0 12px 28px -14px rgba(15, 23, 42, 0.24);
+    }
+    .piece-btn.active {
+      background: #0f172a;
+      color: #ffffff;
+      border-color: #0f172a;
+    }
+    .scroll-x::-webkit-scrollbar {
+      height: 6px;
+    }
+    .scroll-x::-webkit-scrollbar-thumb {
+      background: rgba(15, 23, 42, 0.22);
+      border-radius: 999px;
+    }
+    #touch-play, #touch-build {
+      position: fixed;
+      inset: 0;
+      z-index: 25;
+      pointer-events: none;
+      display: none;
+    }
+    body.mode-play #touch-play {
+      display: block;
+    }
+    body.mode-build #touch-build {
+      display: block;
+    }
+    .t-cluster {
+      pointer-events: auto;
+    }
+    .t-btn {
+      min-width: 60px;
+      height: 58px;
+      padding: 0 10px;
+      border-radius: 18px;
+      font-weight: 800;
+      font-size: 11px;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      border: 1px solid rgba(15, 23, 42, 0.14);
+      background: rgba(255, 255, 255, 0.94);
+      color: #0f172a;
+      box-shadow: 0 8px 18px rgba(15, 23, 42, 0.14);
+      transition: transform 0.08s ease, background-color 0.12s ease;
+    }
+    .t-btn.active {
+      background: #0f172a;
+      color: #ffffff;
+      transform: scale(0.94);
+    }
+  </style>
+</head>
+<body class="mode-build">
+  <!-- Contenedor 3D -->
+  <div id="canvas-wrap"></div>
+
+  <!-- Pantalla de diagnóstico si WebGL o Three.js falla -->
+  <div id="error-banner" class="fixed inset-0 z-50 hidden items-center justify-center bg-slate-50 p-6">
+    <div class="glass max-w-md w-full rounded-3xl p-6 text-center space-y-3">
+      <div class="text-lg font-black text-slate-900">No se pudo iniciar Studio Track 3D</div>
+      <p id="error-msg" class="text-sm text-slate-600">Comprueba tu conexión o habilita WebGL en el navegador.</p>
+      <button id="btn-retry" class="px-4 py-2 rounded-xl bg-slate-900 text-white text-sm font-bold">Reintentar</button>
+    </div>
+  </div>
+
+  <!-- Barra superior -->
+  <header class="fixed top-2.5 left-2.5 right-2.5 z-30 flex flex-wrap items-center justify-between gap-2 pointer-events-none">
+    <div class="glass rounded-2xl px-3 py-1.5 flex flex-wrap items-center gap-1.5 pointer-events-auto">
+      <button id="btn-build" class="px-3.5 py-1.5 rounded-xl text-xs font-extrabold bg-slate-900 text-white">BUILD</button>
+      <button id="btn-play" class="px-3.5 py-1.5 rounded-xl text-xs font-extrabold text-slate-700 hover:bg-slate-100">PLAY</button>
+      <div class="h-5 w-px bg-slate-200 mx-0.5"></div>
+      <button id="btn-elev-down" class="px-2.5 py-1.5 rounded-xl text-xs font-bold bg-slate-100 hover:bg-slate-200" title="Bajar altura (Q)">-</button>
+      <span class="text-xs font-extrabold px-1">Nv <span id="lbl-elev">0</span></span>
+      <button id="btn-elev-up" class="px-2.5 py-1.5 rounded-xl text-xs font-bold bg-slate-100 hover:bg-slate-200" title="Subir altura (E)">+</button>
+      <button id="btn-rot" class="px-2.5 py-1.5 rounded-xl text-xs font-bold bg-slate-100 hover:bg-slate-200" title="Rotar (R)">Rot <span id="lbl-rot">0°</span></button>
+      <button id="btn-erase" class="px-2.5 py-1.5 rounded-xl text-xs font-bold bg-rose-50 text-rose-600 hover:bg-rose-100" title="Borrar (X)">Borrar</button>
+      <button id="btn-clear" class="px-2.5 py-1.5 rounded-xl text-xs font-bold bg-slate-100 hover:bg-slate-200">Limpiar</button>
+      <button id="btn-starter" class="px-2.5 py-1.5 rounded-xl text-xs font-bold bg-sky-50 text-sky-700 hover:bg-sky-100">Pista Base</button>
+      <button id="btn-respawn" class="px-2.5 py-1.5 rounded-xl text-xs font-bold bg-emerald-50 text-emerald-700 hover:bg-emerald-100" title="Reaparecer (R)">Respawn</button>
+      <button id="btn-mute" class="px-2.5 py-1.5 rounded-xl text-xs font-bold bg-slate-100 hover:bg-slate-200">Audio: ON</button>
+    </div>
+
+    <div class="glass rounded-2xl px-3.5 py-2 flex flex-wrap items-center gap-3 text-xs font-bold pointer-events-auto">
+      <span id="lbl-coords" class="font-mono text-slate-600">0, 0</span>
+      <span class="text-slate-300">|</span>
+      <span>Piezas: <strong id="lbl-count">0</strong></span>
+      <span class="text-slate-300">|</span>
+      <span>Meta: <strong id="lbl-finish" class="text-emerald-600">0</strong></span>
+      <span class="text-slate-300">|</span>
+      <span id="lbl-hud" class="font-mono text-sky-700">0 km/h · V1 · 0.0s</span>
+    </div>
+  </header>
+
+  <!-- Notificación flotante -->
+  <div id="toast" class="fixed top-16 left-1/2 -translate-x-1/2 z-30 glass rounded-full px-4 py-1.5 text-xs font-bold opacity-0 pointer-events-none transition-opacity duration-200"></div>
+
+  <!-- Paleta inferior en BUILD -->
+  <section id="build-bar" class="fixed bottom-2.5 left-2.5 right-2.5 z-30 flex flex-col items-center gap-1.5 pointer-events-none">
+    <div class="glass rounded-2xl p-1.5 max-w-full pointer-events-auto">
+      <div id="palette" class="scroll-x flex items-center gap-1.5 overflow-x-auto pb-0.5"></div>
+    </div>
+    <div class="glass rounded-full px-3.5 py-1 text-[11px] text-slate-600 font-medium pointer-events-auto text-center">
+      Creado por Damiel — Studio Track 3D · WASD: mover cámara · Clic/Toque: colocar · Clic derecho/arrastre: rotar cámara · Rueda: zoom · Q/E: altura · R: rotar
+    </div>
+  </section>
+
+  <!-- Controles táctiles en BUILD -->
+  <div id="touch-build">
+    <div class="t-cluster fixed left-4 bottom-24 grid grid-cols-3 gap-1.5 w-44">
+      <div></div>
+      <button id="tb-w" class="t-btn">W</button>
+      <div></div>
+      <button id="tb-a" class="t-btn">A</button>
+      <button id="tb-s" class="t-btn">S</button>
+      <button id="tb-d" class="t-btn">D</button>
+    </div>
+    <div class="t-cluster fixed right-4 bottom-24 flex flex-col gap-2">
+      <button id="tb-place" class="t-btn bg-emerald-500 text-white border-emerald-600">PONER</button>
+      <button id="tb-rot" class="t-btn">ROTAR</button>
+      <button id="tb-mode" class="t-btn bg-sky-600 text-white border-sky-700">PLAY</button>
+    </div>
+  </div>
+
+  <!-- Controles táctiles en PLAY -->
+  <div id="touch-play">
+    <div id="joy-base" class="t-cluster glass fixed left-4 bottom-5 w-28 h-28 rounded-full flex items-center justify-center">
+      <div id="joy-knob" class="w-11 h-11 rounded-full bg-slate-900 shadow"></div>
+    </div>
+    <div class="t-cluster fixed left-36 bottom-5 flex gap-1.5">
+      <button id="tp-left" class="t-btn">◀</button>
+      <button id="tp-right" class="t-btn">▶</button>
+    </div>
+    <div class="t-cluster fixed right-4 bottom-5 flex flex-wrap justify-end gap-1.5 max-w-[260px]">
+      <button id="tp-boost" class="t-btn bg-cyan-500 text-white border-cyan-600">BOOST</button>
+      <button id="tp-brake" class="t-btn">FRENO</button>
+      <button id="tp-gas" class="t-btn bg-sky-600 text-white border-sky-700">GAS</button>
+      <button id="tp-respawn" class="t-btn">RESPAWN</button>
+      <button id="tp-build" class="t-btn bg-slate-900 text-white border-slate-900">BUILD</button>
+    </div>
+  </div>
+
+  <script>
+    (function () {
+      'use strict';
+
+      const byId = (id) => document.getElementById(id);
+
+      const showError = (msg) => {
+        const banner = byId('error-banner');
+        const msgEl = byId('error-msg');
+        if (msgEl) msgEl.textContent = msg;
+        if (banner) {
+          banner.classList.remove('hidden');
+          banner.classList.add('flex');
+        }
+      };
+
+      const retryBtn = byId('btn-retry');
+      if (retryBtn) retryBtn.addEventListener('click', () => location.reload());
+
+      if (window.__threeFailed || typeof THREE === 'undefined') {
+        showError('No se pudo cargar Three.js desde el CDN. Verifica tu conexión o habilita WebGL.');
+        return;
+      }
+
+      // =====================================================
+      // 1. CATÁLOGO DE 21 PIEZAS DE PISTA Y OBSTÁCULOS
+      // =====================================================
+      const PIECE_DEFS = [
+        { id: 'straight',    label: 'Recta',          icon: '━' },
+        { id: 'curve',       label: 'Curva 90°',      icon: '┗' },
+        { id: 'wide',        label: 'Ancha',          icon: '═' },
+        { id: 'chicane',     label: 'Chicana',        icon: '〰' },
+        { id: 'up',          label: 'Subida',         icon: '⟋' },
+        { id: 'down',        label: 'Bajada',         icon: '⟍' },
+        { id: 'hill',        label: 'Colina',         icon: '⛰' },
+        { id: 'valley',      label: 'Valle',          icon: '⌣' },
+        { id: 'ramp',        label: 'Salto',          icon: '▲' },
+        { id: 'double_ramp', label: 'Rampa Doble',    icon: '⛰' },
+        { id: 'banked',      label: 'Peralte',        icon: '⤴' },
+        { id: 'boost',       label: 'Boost',          icon: '⚡' },
+        { id: 'ice',         label: 'Pista de Hielo', icon: '🧊' },
+        { id: 'pizza',       label: 'Pista de Pizza', icon: '🍕' },
+        { id: 'tunnel',      label: 'Túnel',          icon: '∩' },
+        { id: 'arch',        label: 'Pórtico',        icon: '⛩' },
+        { id: 'checkpoint',  label: 'Checkpoint',     icon: '🚩' },
+        { id: 'finish',      label: 'Meta / Final',   icon: '🏁' },
+        { id: 'cones',       label: 'Conos',          icon: '🔺' },
+        { id: 'block',       label: 'Bloque',         icon: '▮' },
+        { id: 'barrier',     label: 'Barrera Móvil',  icon: '⇄' }
+      ];
+
+      const TILE = 12;
+      const ELEV_H = 3.2;
+
+      // =====================================================
+      // 2. AUDIO SUAVE (WEB AUDIO API CON FILTRO PASO BAJO)
+      // =====================================================
+      const SFX = {
+        ctx: null,
+        muted: false,
+        osc: null,
+        gain: null,
+        filter: null,
+        unlock() {
+          if (this.ctx) {
+            if (this.ctx.state === 'suspended') this.ctx.resume().catch(() => {});
+            return;
+          }
+          try {
+            const AC = window.AudioContext || window.webkitAudioContext;
+            this.ctx = new AC();
+            this.filter = this.ctx.createBiquadFilter();
+            this.filter.type = 'lowpass';
+            this.filter.frequency.value = 150;
+            this.gain = this.ctx.createGain();
+            this.gain.gain.value = 0.0001;
+            this.osc = this.ctx.createOscillator();
+            this.osc.type = 'sine';
+            this.osc.frequency.value = 52;
+            this.osc.connect(this.filter);
+            this.filter.connect(this.gain);
+            this.gain.connect(this.ctx.destination);
+            this.osc.start();
+          } catch (_) {}
+        },
+        tone(freq, dur, vol = 0.024) {
+          if (this.muted || !this.ctx) return;
+          try {
+            const now = this.ctx.currentTime;
+            const o = this.ctx.createOscillator();
+            const g = this.ctx.createGain();
+            const f = this.ctx.createBiquadFilter();
+            f.type = 'lowpass';
+            f.frequency.value = 820;
+            o.type = 'sine';
+            o.frequency.setValueAtTime(freq, now);
+            g.gain.setValueAtTime(0.0001, now);
+            g.gain.linearRampToValueAtTime(vol, now + 0.015);
+            g.gain.exponentialRampToValueAtTime(0.0001, now + dur);
+            o.connect(f);
+            f.connect(g);
+            g.connect(this.ctx.destination);
+            o.start(now);
+            o.stop(now + dur + 0.02);
+          } catch (_) {}
+        },
+        place() { this.tone(410, 0.08, 0.022); },
+        erase() { this.tone(205, 0.08, 0.02); },
+        boost() { this.tone(520, 0.18, 0.02); },
+        finish() {
+          this.tone(523, 0.14, 0.026);
+          setTimeout(() => this.tone(659, 0.22, 0.026), 110);
+        },
+        updateEngine(ratio, active) {
+          if (!this.ctx || !this.gain || !this.osc || !this.filter) return;
+          const now = this.ctx.currentTime;
+          if (this.muted || !active) {
+            this.gain.gain.setTargetAtTime(0.0001, now, 0.12);
+            return;
+          }
+          const r = Math.min(1.25, Math.abs(ratio));
+          this.osc.frequency.setTargetAtTime(50 + r * 38, now, 0.12);
+          this.filter.frequency.setTargetAtTime(150 + r * 175, now, 0.12);
+          this.gain.gain.setTargetAtTime(0.01 + r * 0.016, now, 0.12);
+        }
+      };
+
+      // =====================================================
+      // 3. ESCENA, LUCES Y ESTUDIO BLANCO INFINITO
+      // =====================================================
+      const scene = new THREE.Scene();
+      scene.background = new THREE.Color(0xf8fafc);
+      scene.fog = new THREE.FogExp2(0xf8fafc, 0.0042);
+
+      const camera = new THREE.PerspectiveCamera(48, window.innerWidth / window.innerHeight, 0.4, 620);
+
+      let renderer;
+      try {
+        renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' });
+      } catch (_) {
+        showError('WebGL no está disponible en este dispositivo.');
+        return;
+      }
+
+      renderer.setSize(window.innerWidth, window.innerHeight);
+      renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+      renderer.shadowMap.enabled = true;
+      renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+      const canvasWrap = byId('canvas-wrap');
+      if (canvasWrap) canvasWrap.appendChild(renderer.domElement);
+
+      scene.add(new THREE.HemisphereLight(0xffffff, 0xdbeafe, 1.05));
+      const dirLight = new THREE.DirectionalLight(0xffffff, 0.92);
+      dirLight.position.set(48, 78, 42);
+      dirLight.castShadow = true;
+      dirLight.shadow.mapSize.set(2048, 2048);
+      const sc = 110;
+      dirLight.shadow.camera.left = -sc;
+      dirLight.shadow.camera.right = sc;
+      dirLight.shadow.camera.top = sc;
+      dirLight.shadow.camera.bottom = -sc;
+      dirLight.shadow.camera.far = 280;
+      scene.add(dirLight);
+      scene.add(dirLight.target);
+
+      const studioGroup = new THREE.Group();
+      const floorMesh = new THREE.Mesh(
+        new THREE.PlaneGeometry(820, 820),
+        new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.92, metalness: 0.02 })
+      );
+      floorMesh.rotation.x = -Math.PI / 2;
+      floorMesh.receiveShadow = true;
+      studioGroup.add(floorMesh);
+
+      const gridMesh = new THREE.GridHelper(68 * TILE, 68, 0x94a3b8, 0xe2e8f0);
+      gridMesh.position.y = 0.03;
+      studioGroup.add(gridMesh);
+      scene.add(studioGroup);
+
+      const trackGroup = new THREE.Group();
+      scene.add(trackGroup);
+
+      // =====================================================
+      // 4. MATERIALES PBR
+      // =====================================================
+      const mats = {
+        road:       new THREE.MeshStandardMaterial({ color: 0x1e293b, roughness: 0.72, metalness: 0.14 }),
+        deck:       new THREE.MeshStandardMaterial({ color: 0xe2e8f0, roughness: 0.55, metalness: 0.12 }),
+        white:      new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.45 }),
+        red:        new THREE.MeshStandardMaterial({ color: 0xef4444, roughness: 0.45 }),
+        boost:      new THREE.MeshStandardMaterial({ color: 0x06b6d4, emissive: 0x0ea5e9, emissiveIntensity: 0.85 }),
+        checkpoint: new THREE.MeshStandardMaterial({ color: 0xf59e0b, emissive: 0xf59e0b, emissiveIntensity: 0.55 }),
+        finish:     new THREE.MeshStandardMaterial({ color: 0x10b981, emissive: 0x10b981, emissiveIntensity: 0.65 }),
+        cone:       new THREE.MeshStandardMaterial({ color: 0xf97316, roughness: 0.4 }),
+        block:      new THREE.MeshStandardMaterial({ color: 0x0f172a, roughness: 0.35, metalness: 0.5 }),
+        barrier:    new THREE.MeshStandardMaterial({ color: 0xe11d48, roughness: 0.4 }),
+        ice:        new THREE.MeshStandardMaterial({ color: 0xbae6fd, roughness: 0.08, metalness: 0.25, transparent: true, opacity: 0.92 }),
+        crust:      new THREE.MeshStandardMaterial({ color: 0xd97706, roughness: 0.78 }),
+        cheese:     new THREE.MeshStandardMaterial({ color: 0xfacc15, roughness: 0.45 }),
+        pepperoni:  new THREE.MeshStandardMaterial({ color: 0xb91c1c, roughness: 0.5 }),
+        carBody:    new THREE.MeshStandardMaterial({ color: 0x0f172a, roughness: 0.18, metalness: 0.85 }),
+        carTrim:    new THREE.MeshStandardMaterial({ color: 0x0ea5e9, roughness: 0.25, metalness: 0.55 }),
+        glass:      new THREE.MeshStandardMaterial({ color: 0x38bdf8, roughness: 0.08, metalness: 0.9 }),
+        headlight:  new THREE.MeshStandardMaterial({ color: 0xffffff, emissive: 0xe0f2fe, emissiveIntensity: 1.4 }),
+        taillight:  new THREE.MeshStandardMaterial({ color: 0xef4444, emissive: 0xef4444, emissiveIntensity: 1.1 }),
+        tire:       new THREE.MeshStandardMaterial({ color: 0x18181b, roughness: 0.9 }),
+        rim:        new THREE.MeshStandardMaterial({ color: 0xe2e8f0, roughness: 0.2, metalness: 0.9 })
+      };
+
+      // =====================================================
+      // 5. GEOMETRÍA DE PIEZAS (ANCLADAS AL SUELO)
+      // =====================================================
+      function buildPieceMesh(type, ghostMat = null) {
+        const g = new THREE.Group();
+        const box = (w, h, d, x, y, z, mat) => {
+          const m = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), ghostMat || mat);
+          m.position.set(x, y, z);
+          if (!ghostMat) {
+            m.castShadow = true;
+            m.receiveShadow = true;
+          }
+          g.add(m);
+          return m;
+        };
+        const wedge = (h0, h1, xOffset = 0, width = TILE) => {
+          const sh = new THREE.Shape();
+          sh.moveTo(-width / 2, 0);
+          sh.lineTo(width / 2, 0);
+          sh.lineTo(width / 2, Math.max(0.55, h1 + 0.55));
+          sh.lineTo(-width / 2, Math.max(0.55, h0 + 0.55));
+          sh.closePath();
+          const geo = new THREE.ExtrudeGeometry(sh, { depth: TILE * 0.96, bevelEnabled: false });
+          geo.translate(0, 0, -TILE * 0.48);
+          const m = new THREE.Mesh(geo, ghostMat || mats.road);
+          m.rotation.y = Math.PI / 2;
+          m.position.x = xOffset;
+          if (!ghostMat) {
+            m.castShadow = true;
+            m.receiveShadow = true;
+          }
+          g.add(m);
+        };
+
+        switch (type) {
+          case 'straight':
+            box(TILE, 0.55, TILE, 0, 0.275, 0, mats.road);
+            box(0.32, 0.08, TILE * 0.72, 0, 0.59, 0, mats.white);
+            box(0.45, 0.72, TILE, -TILE / 2 + 0.225, 0.36, 0, mats.red);
+            box(0.45, 0.72, TILE, TILE / 2 - 0.225, 0.36, 0, mats.white);
+            break;
+          case 'curve':
+            box(TILE, 0.55, TILE, 0, 0.275, 0, mats.road);
+            box(0.65, 1.0, TILE, -TILE / 2 + 0.325, 0.5, 0, mats.red);
+            box(TILE, 1.0, 0.65, 0, 0.5, -TILE / 2 + 0.325, mats.white);
+            box(2.4, 0.1, 0.8, 0, 0.6, 1.4, mats.boost);
+            break;
+          case 'wide':
+            box(TILE * 1.35, 0.55, TILE, 0, 0.275, 0, mats.road);
+            box(0.3, 0.08, TILE * 0.75, -3.2, 0.59, 0, mats.white);
+            box(0.3, 0.08, TILE * 0.75, 3.2, 0.59, 0, mats.white);
+            break;
+          case 'chicane':
+            box(TILE, 0.55, TILE, 0, 0.275, 0, mats.road);
+            box(4.6, 0.95, 1.1, -2.5, 0.8, -2.2, mats.red);
+            box(4.6, 0.95, 1.1, 2.5, 0.8, 2.2, mats.red);
+            break;
+          case 'up':
+            wedge(0, ELEV_H);
+            break;
+          case 'down':
+            wedge(ELEV_H, 0);
+            break;
+          case 'hill': {
+            box(TILE, 0.55, TILE, 0, 0.275, 0, mats.road);
+            const hMesh = new THREE.Mesh(new THREE.CylinderGeometry(4.4, 6.0, ELEV_H * 0.9, 16), ghostMat || mats.deck);
+            hMesh.scale.set(1, 1, 0.85);
+            hMesh.position.set(0, ELEV_H * 0.45, 0);
+            if (!ghostMat) {
+              hMesh.castShadow = true;
+              hMesh.receiveShadow = true;
+            }
+            g.add(hMesh);
+            break;
+          }
+          case 'valley':
+            box(TILE, 0.55, TILE, 0, 0.275, 0, mats.road);
+            box(TILE * 0.75, 0.14, TILE * 0.65, 0, 0.62, 0, mats.white);
+            break;
+          case 'ramp':
+            wedge(0, ELEV_H * 0.75);
+            box(6.4, 0.16, 1.8, 0, ELEV_H * 0.75 + 0.58, 3.6, mats.boost);
+            break;
+          case 'double_ramp':
+            wedge(0, ELEV_H * 0.65, -3.0, TILE * 0.52);
+            wedge(ELEV_H * 0.65, 0, 3.0, TILE * 0.52);
+            break;
+          case 'banked': {
+            box(TILE, 0.55, TILE, 0, 0.275, 0, mats.road);
+            const bank = box(TILE * 0.92, 0.35, TILE * 0.92, 0, 0.72, 0, mats.deck);
+            bank.rotation.z = 0.22;
+            break;
+          }
+          case 'boost':
+            box(TILE, 0.55, TILE, 0, 0.275, 0, mats.road);
+            box(6.0, 0.18, 2.2, 0, 0.62, -2.5, mats.boost);
+            box(6.0, 0.18, 2.2, 0, 0.62, 2.5, mats.boost);
+            break;
+          case 'ice':
+            box(TILE, 0.55, TILE, 0, 0.275, 0, mats.ice);
+            box(TILE * 0.85, 0.08, TILE * 0.85, 0, 0.59, 0, mats.white);
+            break;
+          case 'pizza':
+            box(TILE, 0.55, TILE, 0, 0.275, 0, mats.crust);
+            box(TILE * 0.88, 0.16, TILE * 0.88, 0, 0.62, 0, mats.cheese);
+            [[-2.5, -2], [2.4, -1.8], [-1.8, 2.5], [2.6, 2.3], [0, 0]].forEach(([px, pz]) => {
+              const pep = new THREE.Mesh(new THREE.CylinderGeometry(1.05, 1.05, 0.14, 14), ghostMat || mats.pepperoni);
+              pep.position.set(px, 0.75, pz);
+              if (!ghostMat) pep.castShadow = true;
+              g.add(pep);
+            });
+            break;
+          case 'tunnel': {
+            box(TILE, 0.55, TILE, 0, 0.275, 0, mats.road);
+            const arch = new THREE.Mesh(new THREE.TorusGeometry(4.8, 0.62, 12, 24, Math.PI), ghostMat || mats.deck);
+            arch.position.set(0, 0.5, 0);
+            if (!ghostMat) arch.castShadow = true;
+            g.add(arch);
+            break;
+          }
+          case 'arch':
+            box(TILE, 0.55, TILE, 0, 0.275, 0, mats.road);
+            box(0.8, 6.2, 0.8, -TILE / 2 + 0.7, 3.1, 0, mats.white);
+            box(0.8, 6.2, 0.8, TILE / 2 - 0.7, 3.1, 0, mats.white);
+            box(TILE - 0.4, 1.0, 1.0, 0, 6.0, 0, mats.carTrim);
+            break;
+          case 'checkpoint':
+            box(TILE, 0.55, TILE, 0, 0.275, 0, mats.road);
+            box(0.7, 5.4, 0.7, -TILE / 2 + 0.7, 2.7, 0, mats.deck);
+            box(0.7, 5.4, 0.7, TILE / 2 - 0.7, 2.7, 0, mats.deck);
+            box(TILE - 0.6, 0.9, 0.9, 0, 5.1, 0, mats.checkpoint);
+            break;
+          case 'finish':
+            box(TILE, 0.55, TILE, 0, 0.275, 0, mats.road);
+            for (let i = -3; i <= 3; i++) {
+              for (let j = 0; j < 2; j++) {
+                box(1.35, 0.1, 0.9, i * 1.4, 0.58, (j - 0.5) * 0.9, (i + j) % 2 === 0 ? mats.white : mats.block);
+              }
+            }
+            box(0.85, 6.8, 0.85, -TILE / 2 + 0.7, 3.4, 0, mats.deck);
+            box(0.85, 6.8, 0.85, TILE / 2 - 0.7, 3.4, 0, mats.deck);
+            box(TILE - 0.5, 1.15, 1.15, 0, 6.5, 0, mats.finish);
+            break;
+          case 'cones':
+            box(TILE * 0.86, 0.55, TILE * 0.86, 0, 0.275, 0, mats.road);
+            [-2.4, 0, 2.4].forEach((x) => {
+              const c = new THREE.Mesh(new THREE.ConeGeometry(0.9, 2.3, 12), ghostMat || mats.cone);
+              c.position.set(x, 1.65, 0);
+              if (!ghostMat) c.castShadow = true;
+              g.add(c);
+            });
+            break;
+          case 'block':
+            box(TILE * 0.9, 0.55, TILE * 0.9, 0, 0.275, 0, mats.road);
+            box(4.8, 2.8, 2.4, 0, 1.9, 0, mats.block);
+            break;
+          case 'barrier': {
+            box(TILE * 0.94, 0.55, TILE * 0.94, 0, 0.275, 0, mats.road);
+            const bar = box(6.6, 1.4, 1.1, 0, 1.25, 0, mats.barrier);
+            bar.userData.isBarrier = true;
+            break;
+          }
+        }
+        return g;
+      }
+
+      // =====================================================
+      // 6. AUTO DEPORTIVO DETALLADO + SOMBRA EN SUELO
+      // =====================================================
+      const carGroup = new THREE.Group();
+      const carBody = new THREE.Group();
+      carGroup.add(carBody);
+
+      const chassis = new THREE.Mesh(new THREE.BoxGeometry(2.45, 0.65, 4.9), mats.carBody);
+      chassis.position.y = 0.86;
+      chassis.castShadow = true;
+      carBody.add(chassis);
+
+      const cabin = new THREE.Mesh(new THREE.BoxGeometry(1.78, 0.56, 2.2), mats.glass);
+      cabin.position.set(0, 1.38, -0.15);
+      cabin.castShadow = true;
+      carBody.add(cabin);
+
+      const wing = new THREE.Mesh(new THREE.BoxGeometry(2.65, 0.16, 0.72), mats.carTrim);
+      wing.position.set(0, 1.66, -2.1);
+      wing.castShadow = true;
+      carBody.add(wing);
+
+      [-0.75, 0.75].forEach((x) => {
+        const hl = new THREE.Mesh(new THREE.BoxGeometry(0.55, 0.22, 0.15), mats.headlight);
+        hl.position.set(x, 0.9, 2.46);
+        carBody.add(hl);
+        const tl = new THREE.Mesh(new THREE.BoxGeometry(0.55, 0.22, 0.15), mats.taillight);
+        tl.position.set(x, 0.9, -2.46);
+        carBody.add(tl);
+      });
+
+      const groundShadow = new THREE.Mesh(
+        new THREE.PlaneGeometry(3.2, 5.6),
+        new THREE.MeshBasicMaterial({ color: 0x0f172a, transparent: true, opacity: 0.28, depthWrite: false })
+      );
+      groundShadow.rotation.x = -Math.PI / 2;
+      groundShadow.position.y = 0.04;
+      carGroup.add(groundShadow);
+
+      const wheels = [];
+      const wGeo = new THREE.CylinderGeometry(0.56, 0.56, 0.48, 16);
+      wGeo.rotateZ(Math.PI / 2);
+      const rGeo = new THREE.CylinderGeometry(0.34, 0.34, 0.52, 12);
+      rGeo.rotateZ(Math.PI / 2);
+      [
+        [-1.26, 0.56, 1.52, true],
+        [1.26, 0.56, 1.52, true],
+        [-1.28, 0.56, -1.52, false],
+        [1.28, 0.56, -1.52, false]
+      ].forEach(([x, y, z, front]) => {
+        const piv = new THREE.Group();
+        piv.position.set(x, y, z);
+        const tire = new THREE.Mesh(wGeo, mats.tire);
+        tire.castShadow = true;
+        const rim = new THREE.Mesh(rGeo, mats.rim);
+        piv.add(tire);
+        piv.add(rim);
+        carBody.add(piv);
+        wheels.push({ piv, tire, front });
+      });
+      scene.add(carGroup);
+
+      // =====================================================
+      // 7. ESTADO, PISTA Y REAPARICIÓN
+      // =====================================================
+      const state = {
+        mode: 'build',
+        piece: 'straight',
+        eraseMode: false,
+        rot: 0,
+        elev: 0,
+        tiles: new Map(),
+        cam: { target: new THREE.Vector3(0, 0, 0), radius: 84, theta: 0.72, phi: 0.92 },
+        panning: false,
+        pointerDown: null,
+        lastPointer: { x: 0, y: 0 },
+        lastCell: { gx: 0, gz: 0 },
+        input: { gas: false, brake: false, left: false, right: false, boost: false, jx: 0, jy: 0 },
+        buildCamMove: { w: false, a: false, s: false, d: false },
+        race: {
+          lap: 1,
+          time: 0,
+          started: false,
+          checkpoint: { x: 0, y: 0.6, z: 0, yaw: 0 },
+          cooldowns: new Map()
+        }
+      };
+
+      const ghostValid = new THREE.MeshBasicMaterial({ color: 0x10b981, transparent: true, opacity: 0.35 });
+      const ghostBad = new THREE.MeshBasicMaterial({ color: 0xef4444, transparent: true, opacity: 0.4 });
+      let ghost = buildPieceMesh(state.piece, ghostValid);
+      ghost.visible = false;
+      scene.add(ghost);
+
+      function refreshGhost() {
+        scene.remove(ghost);
+        ghost = buildPieceMesh(state.eraseMode ? 'block' : state.piece, state.eraseMode ? ghostBad : ghostValid);
+        ghost.visible = false;
+        scene.add(ghost);
+      }
+
+      const keyOf = (gx, gz, elev) => `${gx},${gz},${elev}`;
+
+      function updateCounters() {
+        let finishes = 0;
+        state.tiles.forEach((t) => { if (t.type === 'finish') finishes++; });
+        if (byId('lbl-count')) byId('lbl-count').textContent = String(state.tiles.size);
+        if (byId('lbl-finish')) byId('lbl-finish').textContent = String(finishes);
+      }
+
+      function placeTile(gx, gz, type, rot, elev, silent = false) {
+        const k = keyOf(gx, gz, elev);
+        const prev = state.tiles.get(k);
+        if (prev) trackGroup.remove(prev.mesh);
+        const mesh = buildPieceMesh(type);
+        mesh.position.set(gx * TILE, elev * ELEV_H, gz * TILE);
+        mesh.rotation.y = -rot * (Math.PI / 2);
+        trackGroup.add(mesh);
+        state.tiles.set(k, { gx, gz, elev, type, rot, mesh });
+        updateCounters();
+        if (!silent) SFX.place();
+      }
+
+      function eraseTile(gx, gz, elev, silent = false) {
+        const k = keyOf(gx, gz, elev);
+        const prev = state.tiles.get(k);
+        if (prev) {
+          trackGroup.remove(prev.mesh);
+          state.tiles.delete(k);
+          updateCounters();
+          if (!silent) SFX.erase();
+        }
+      }
+
+      function clearTrack() {
+        state.tiles.forEach((t) => trackGroup.remove(t.mesh));
+        state.tiles.clear();
+        updateCounters();
+        toast('Pista limpiada');
+      }
+
+      const car = { pos: new THREE.Vector3(0, 0.6, 0), yaw: 0, speed: 0, vy: 0, steer: 0, grounded: true };
+
+      function syncStudio(x, z) {
+        const sx = Math.round(x / TILE) * TILE;
+        const sz = Math.round(z / TILE) * TILE;
+        studioGroup.position.set(sx, 0, sz);
+        dirLight.position.set(sx + 48, 78, sz + 42);
+        dirLight.target.position.set(sx, 0, sz);
+      }
+
+      function respawnCar(msg = 'Auto reapareció') {
+        const cp = state.race.checkpoint;
+        car.pos.set(cp.x, cp.y + 0.8, cp.z);
+        car.yaw = cp.yaw;
+        car.speed = 0;
+        car.vy = 0;
+        car.grounded = true;
+        carBody.rotation.set(0, 0, 0);
+        if (state.mode === 'build') syncStudio(cp.x, cp.z);
+        toast(msg);
+      }
+
+      function loadStarterTrack() {
+        state.tiles.forEach((t) => trackGroup.remove(t.mesh));
+        state.tiles.clear();
+        const layout = [
+          [-2, -2, 'finish', 1, 0],
+          [-1, -2, 'straight', 1, 0],
+          [0, -2, 'boost', 1, 0],
+          [1, -2, 'up', 1, 0],
+          [2, -2, 'curve', 2, 1],
+          [2, -1, 'down', 0, 0],
+          [2, 0, 'ice', 0, 0],
+          [2, 1, 'pizza', 0, 0],
+          [2, 2, 'curve', 3, 0],
+          [1, 2, 'ramp', 3, 0],
+          [0, 2, 'checkpoint', 3, 0],
+          [-1, 2, 'tunnel', 3, 0],
+          [-2, 2, 'curve', 0, 0],
+          [-2, 1, 'barrier', 2, 0],
+          [-2, 0, 'cones', 2, 0],
+          [-2, -1, 'straight', 2, 0]
+        ];
+        layout.forEach(([gx, gz, type, rot, elev]) => placeTile(gx, gz, type, rot, elev, true));
+
+        let foundFinish = false;
+        for (const t of state.tiles.values()) {
+          if (t.type === 'finish') {
+            state.race.checkpoint = {
+              x: t.gx * TILE,
+              y: t.elev * ELEV_H + 0.6,
+              z: t.gz * TILE,
+              yaw: -t.rot * (Math.PI / 2) + Math.PI / 2
+            };
+            foundFinish = true;
+            break;
+          }
+        }
+        if (!foundFinish) state.race.checkpoint = { x: 0, y: 0.6, z: 0, yaw: 0 };
+        state.race.lap = 1;
+        state.race.time = 0;
+        state.race.started = false;
+        state.cam.target.set(0, 0, 0);
+        respawnCar('Pista base cargada');
+      }
+
+      let toastTimer = null;
+      function toast(msg) {
+        const el = byId('toast');
+        if (!el) return;
+        el.textContent = msg;
+        el.style.opacity = '1';
+        clearTimeout(toastTimer);
+        toastTimer = setTimeout(() => { el.style.opacity = '0'; }, 1600);
+      }
+
+      // =====================================================
+      // 8. UI Y CONTROLES (TECLADO + TÁCTIL)
+      // =====================================================
+      const palette = byId('palette');
+      if (palette) {
+        PIECE_DEFS.forEach((p, i) => {
+          const btn = document.createElement('button');
+          btn.className = 'piece-btn shrink-0 px-3 py-1.5 rounded-xl border border-slate-200 bg-white text-xs font-bold flex items-center gap-1.5' + (i === 0 ? ' active' : '');
+          btn.innerHTML = `<span>${p.icon}</span><span>${p.label}</span>`;
+          btn.addEventListener('click', () => {
+            SFX.unlock();
+            state.eraseMode = false;
+            state.piece = p.id;
+            document.querySelectorAll('.piece-btn').forEach((b, idx) => b.classList.toggle('active', idx === i));
+            refreshGhost();
+          });
+          palette.appendChild(btn);
+        });
+      }
+
+      const setMode = (m) => {
+        SFX.unlock();
+        state.mode = m;
+        document.body.classList.toggle('mode-play', m === 'play');
+        document.body.classList.toggle('mode-build', m === 'build');
+        const buildBar = byId('build-bar');
+        if (buildBar) buildBar.style.display = m === 'build' ? 'flex' : 'none';
+        const btnBuild = byId('btn-build');
+        const btnPlay = byId('btn-play');
+        if (btnBuild) btnBuild.className = m === 'build' ? 'px-3.5 py-1.5 rounded-xl text-xs font-extrabold bg-slate-900 text-white' : 'px-3.5 py-1.5 rounded-xl text-xs font-extrabold text-slate-700 hover:bg-slate-100';
+        if (btnPlay) btnPlay.className = m === 'play' ? 'px-3.5 py-1.5 rounded-xl text-xs font-extrabold bg-sky-600 text-white' : 'px-3.5 py-1.5 rounded-xl text-xs font-extrabold text-slate-700 hover:bg-slate-100';
+        ghost.visible = false;
+
+        if (m === 'play') {
+          studioGroup.visible = false;
+          scene.background = new THREE.Color(0xdbeafe);
+          scene.fog = new THREE.FogExp2(0xdbeafe, 0.0022);
+          respawnCar('Modo PLAY: ¡cuidado con el vacío!');
+        } else {
+          studioGroup.visible = true;
+          scene.background = new THREE.Color(0xf8fafc);
+          scene.fog = new THREE.FogExp2(0xf8fafc, 0.0042);
+          state.cam.target.set(car.pos.x, 0, car.pos.z);
+          syncStudio(car.pos.x, car.pos.z);
+        }
+      };
+
+      const changeElev = (d) => {
+        state.elev = Math.max(0, Math.min(8, state.elev + d));
+        const lbl = byId('lbl-elev');
+        if (lbl) lbl.textContent = String(state.elev);
+      };
+
+      const rotatePiece = () => {
+        state.rot = (state.rot + 1) % 4;
+        const lbl = byId('lbl-rot');
+        if (lbl) lbl.textContent = (state.rot * 90) + '°';
+      };
+
+      const bindClick = (id, fn) => {
+        const el = byId(id);
+        if (el) el.addEventListener('click', fn);
+      };
+
+      bindClick('btn-build', () => setMode('build'));
+      bindClick('btn-play', () => setMode('play'));
+      bindClick('btn-elev-down', () => changeElev(-1));
+      bindClick('btn-elev-up', () => changeElev(1));
+      bindClick('btn-rot', rotatePiece);
+      bindClick('btn-erase', () => {
+        state.eraseMode = !state.eraseMode;
+        refreshGhost();
+        toast(state.eraseMode ? 'Modo borrar' : 'Modo colocar');
+      });
+      bindClick('btn-clear', clearTrack);
+      bindClick('btn-starter', loadStarterTrack);
+      bindClick('btn-respawn', () => respawnCar('Auto reapareció'));
+      bindClick('btn-mute', (e) => {
+        SFX.unlock();
+        SFX.muted = !SFX.muted;
+        e.currentTarget.textContent = SFX.muted ? 'Audio: OFF' : 'Audio: ON';
+      });
+      bindClick('tb-mode', () => setMode('play'));
+      bindClick('tp-build', () => setMode('build'));
+      bindClick('tp-respawn', () => respawnCar('Auto reapareció'));
+      bindClick('tb-rot', rotatePiece);
+      bindClick('tb-place', () => {
+        SFX.unlock();
+        const { gx, gz } = state.lastCell;
+        if (state.eraseMode) eraseTile(gx, gz, state.elev);
+        else placeTile(gx, gz, state.piece, state.rot, state.elev);
+      });
+
+      const raycaster = new THREE.Raycaster();
+      const ndc = new THREE.Vector2();
+      function hitGrid(clientX, clientY) {
+        const r = renderer.domElement.getBoundingClientRect();
+        ndc.x = ((clientX - r.left) / r.width) * 2 - 1;
+        ndc.y = -((clientY - r.top) / r.height) * 2 + 1;
+        raycaster.setFromCamera(ndc, camera);
+        const plane = new THREE.Plane(new THREE.Vector3(0, 1, 0), -state.elev * ELEV_H);
+        const pt = new THREE.Vector3();
+        if (!raycaster.ray.intersectPlane(plane, pt)) return null;
+        return { gx: Math.round(pt.x / TILE), gz: Math.round(pt.z / TILE) };
+      }
+
+      renderer.domElement.addEventListener('pointerdown', (e) => {
+        SFX.unlock();
+        state.pointerDown = { x: e.clientX, y: e.clientY };
+        state.lastPointer = { x: e.clientX, y: e.clientY };
+        if (e.button === 2 || e.button === 1 || e.shiftKey) state.panning = true;
+      });
+
+      renderer.domElement.addEventListener('pointermove', (e) => {
+        if (state.panning) {
+          const dx = e.clientX - state.lastPointer.x;
+          const dy = e.clientY - state.lastPointer.y;
+          state.cam.theta -= dx * 0.007;
+          state.cam.phi = Math.max(0.25, Math.min(1.3, state.cam.phi - dy * 0.006));
+          state.lastPointer = { x: e.clientX, y: e.clientY };
+          return;
+        }
+        if (state.mode !== 'build') {
+          ghost.visible = false;
+          return;
+        }
+        const cell = hitGrid(e.clientX, e.clientY);
+        if (!cell) {
+          ghost.visible = false;
+          return;
+        }
+        state.lastCell = cell;
+        const coordsEl = byId('lbl-coords');
+        if (coordsEl) coordsEl.textContent = `${cell.gx}, ${cell.gz}`;
+        const occ = state.tiles.has(keyOf(cell.gx, cell.gz, state.elev));
+        ghost.traverse((m) => {
+          if (m.isMesh) m.material = state.eraseMode || occ ? ghostBad : ghostValid;
+        });
+        ghost.position.set(cell.gx * TILE, state.elev * ELEV_H, cell.gz * TILE);
+        ghost.rotation.y = -state.rot * (Math.PI / 2);
+        ghost.visible = true;
+      });
+
+      window.addEventListener('pointerup', (e) => {
+        if (state.panning) {
+          state.panning = false;
+          return;
+        }
+        if (state.mode !== 'build' || !state.pointerDown) return;
+        const moved = Math.hypot(e.clientX - state.pointerDown.x, e.clientY - state.pointerDown.y);
+        state.pointerDown = null;
+        if (moved > 8) return;
+        const cell = hitGrid(e.clientX, e.clientY);
+        if (!cell) return;
+        if (state.eraseMode) eraseTile(cell.gx, cell.gz, state.elev);
+        else placeTile(cell.gx, cell.gz, state.piece, state.rot, state.elev);
+      });
+
+      renderer.domElement.addEventListener('contextmenu', (e) => e.preventDefault());
+      renderer.domElement.addEventListener('wheel', (e) => {
+        if (state.mode !== 'build') return;
+        e.preventDefault();
+        state.cam.radius = Math.max(24, Math.min(220, state.cam.radius + e.deltaY * 0.06));
+      }, { passive: false });
+
+      window.addEventListener('keydown', (e) => {
+        const k = e.key.toLowerCase();
+        if (state.mode === 'build') {
+          if (k === 'w' || e.key === 'ArrowUp') state.buildCamMove.w = true;
+          if (k === 's' || e.key === 'ArrowDown') state.buildCamMove.s = true;
+          if (k === 'a' || e.key === 'ArrowLeft') state.buildCamMove.a = true;
+          if (k === 'd' || e.key === 'ArrowRight') state.buildCamMove.d = true;
+        } else {
+          if (k === 'w' || e.key === 'ArrowUp') state.input.gas = true;
+          if (k === 's' || e.key === 'ArrowDown') state.input.brake = true;
+          if (k === 'a' || e.key === 'ArrowLeft') state.input.left = true;
+          if (k === 'd' || e.key === 'ArrowRight') state.input.right = true;
+          if (e.code === 'ShiftLeft' || e.code === 'ShiftRight') state.input.boost = true;
+        }
+        if (e.code === 'Space') {
+          state.input.brake = true;
+          e.preventDefault();
+        }
+        if (k === 'q') changeElev(-1);
+        if (k === 'e') changeElev(1);
+        if (k === 'x') {
+          state.eraseMode = !state.eraseMode;
+          refreshGhost();
+        }
+        if (k === 'r') {
+          if (state.mode === 'build') rotatePiece();
+          else respawnCar('Auto reapareció');
+        }
+      });
+
+      window.addEventListener('keyup', (e) => {
+        const k = e.key.toLowerCase();
+        if (k === 'w' || e.key === 'ArrowUp') { state.buildCamMove.w = false; state.input.gas = false; }
+        if (k === 's' || e.key === 'ArrowDown') { state.buildCamMove.s = false; state.input.brake = false; }
+        if (k === 'a' || e.key === 'ArrowLeft') { state.buildCamMove.a = false; state.input.left = false; }
+        if (k === 'd' || e.key === 'ArrowRight') { state.buildCamMove.d = false; state.input.right = false; }
+        if (e.code === 'Space') state.input.brake = false;
+        if (e.code === 'ShiftLeft' || e.code === 'ShiftRight') state.input.boost = false;
+      });
+
+      const bindTouchHold = (id, onDown, onUp) => {
+        const el = byId(id);
+        if (!el) return;
+        const start = (e) => { e.preventDefault(); SFX.unlock(); el.classList.add('active'); onDown(); };
+        const end = (e) => { e.preventDefault(); el.classList.remove('active'); onUp(); };
+        el.addEventListener('touchstart', start, { passive: false });
+        el.addEventListener('touchend', end, { passive: false });
+        el.addEventListener('touchcancel', end, { passive: false });
+      };
+
+      bindTouchHold('tb-w', () => { state.buildCamMove.w = true; }, () => { state.buildCamMove.w = false; });
+      bindTouchHold('tb-a', () => { state.buildCamMove.a = true; }, () => { state.buildCamMove.a = false; });
+      bindTouchHold('tb-s', () => { state.buildCamMove.s = true; }, () => { state.buildCamMove.s = false; });
+      bindTouchHold('tb-d', () => { state.buildCamMove.d = true; }, () => { state.buildCamMove.d = false; });
+
+      bindTouchHold('tp-gas', () => { state.input.gas = true; }, () => { state.input.gas = false; });
+      bindTouchHold('tp-brake', () => { state.input.brake = true; }, () => { state.input.brake = false; });
+      bindTouchHold('tp-left', () => { state.input.left = true; }, () => { state.input.left = false; });
+      bindTouchHold('tp-right', () => { state.input.right = true; }, () => { state.input.right = false; });
+      bindTouchHold('tp-boost', () => { state.input.boost = true; }, () => { state.input.boost = false; });
+
+      const joyBase = byId('joy-base');
+      const joyKnob = byId('joy-knob');
+      let joyId = null;
+      if (joyBase && joyKnob) {
+        joyBase.addEventListener('touchstart', (e) => {
+          SFX.unlock();
+          joyId = e.changedTouches[0].identifier;
+        }, { passive: true });
+        joyBase.addEventListener('touchmove', (e) => {
+          const t = Array.from(e.changedTouches).find((x) => x.identifier === joyId);
+          if (!t) return;
+          const r = joyBase.getBoundingClientRect();
+          let dx = t.clientX - (r.left + r.width / 2);
+          let dy = t.clientY - (r.top + r.height / 2);
+          const max = 36;
+          const len = Math.hypot(dx, dy);
+          if (len > max) {
+            dx = (dx / len) * max;
+            dy = (dy / len) * max;
+          }
+          joyKnob.style.transform = `translate(${dx}px, ${dy}px)`;
+          state.input.jx = dx / max;
+          state.input.jy = dy / max;
+        }, { passive: true });
+        const endJoy = () => {
+          joyId = null;
+          joyKnob.style.transform = 'translate(0,0)';
+          state.input.jx = 0;
+          state.input.jy = 0;
+        };
+        joyBase.addEventListener('touchend', endJoy);
+        joyBase.addEventListener('touchcancel', endJoy);
+      }
+
+      // =====================================================
+      // 9. FÍSICAS, CÁMARA LIBRE BUILD Y BUCLE PRINCIPAL
+      // =====================================================
+      function findTileUnder(gx, gz, y) {
+        let best = null;
+        let bestD = Infinity;
+        state.tiles.forEach((t) => {
+          if (t.gx === gx && t.gz === gz) {
+            const d = Math.abs(t.elev * ELEV_H - y);
+            if (d < bestD) {
+              bestD = d;
+              best = t;
+            }
+          }
+        });
+        return best;
+      }
+
+      function stepBuildCamera(dt) {
+        const m = state.buildCamMove;
+        const forward = (m.w ? 1 : 0) - (m.s ? 1 : 0);
+        const right = (m.d ? 1 : 0) - (m.a ? 1 : 0);
+        if (forward !== 0 || right !== 0) {
+          const fwdX = -Math.sin(state.cam.theta);
+          const fwdZ = -Math.cos(state.cam.theta);
+          const rgtX = Math.cos(state.cam.theta);
+          const rgtZ = -Math.sin(state.cam.theta);
+          const speed = 46 * dt;
+          state.cam.target.x += (fwdX * forward + rgtX * right) * speed;
+          state.cam.target.z += (fwdZ * forward + rgtZ * right) * speed;
+          syncStudio(state.cam.target.x, state.cam.target.z);
+        }
+      }
+
+      function stepPlay(dt) {
+        const inp = state.input;
+        const gx = Math.round(car.pos.x / TILE);
+        const gz = Math.round(car.pos.z / TILE);
+        const tile = findTileUnder(gx, gz, car.pos.y);
+        const isIce = tile && tile.type === 'ice';
+
+        const thr = (inp.gas ? 1 : 0) - (inp.brake ? 1 : 0) + (Math.abs(inp.jy) > 0.25 ? -inp.jy * 0.7 : 0);
+        const str = (inp.left ? 1 : 0) - (inp.right ? 1 : 0) - inp.jx;
+
+        car.speed += thr * (isIce ? 26 : 42) * dt;
+        if (inp.boost) car.speed += 38 * dt;
+        car.speed *= Math.pow(isIce ? 0.85 : 0.45, dt);
+        car.speed = Math.max(-18, Math.min(inp.boost ? 76 : 62, car.speed));
+
+        car.steer = THREE.MathUtils.lerp(car.steer, str * 0.45, dt * (isIce ? 5 : 12));
+        car.yaw += str * Math.min(1, Math.abs(car.speed) / 8) * (isIce ? 1.75 : 2.55) * (car.speed >= -0.2 ? 1 : -1) * dt;
+
+        car.pos.x += Math.sin(car.yaw) * car.speed * dt;
+        car.pos.z += Math.cos(car.yaw) * car.speed * dt;
+
+        if (tile) {
+          const groundY = tile.elev * ELEV_H + 0.56;
+          car.grounded = true;
+          car.vy = 0;
+          car.pos.y = THREE.MathUtils.lerp(car.pos.y, groundY, dt * 15);
+          carBody.rotation.z = THREE.MathUtils.lerp(carBody.rotation.z, -str * (isIce ? 0.16 : 0.08), dt * 8);
+          groundShadow.visible = true;
+          groundShadow.position.y = 0.04;
+
+          if (tile.type === 'ramp' && car.speed > 14) {
+            car.vy = 13.5;
+            car.grounded = false;
+            SFX.boost();
+          }
+          if (tile.type === 'boost') {
+            car.speed = Math.min(76, car.speed + 55 * dt);
+            SFX.boost();
+          }
+          if (tile.type === 'checkpoint') {
+            state.race.checkpoint = { x: tile.gx * TILE, y: tile.elev * ELEV_H + 0.6, z: tile.gz * TILE, yaw: car.yaw };
+            const k = `cp_${gx}_${gz}_${tile.elev}`;
+            if (!(state.race.cooldowns.get(k) > 0)) {
+              state.race.cooldowns.set(k, 3.0);
+              toast('Checkpoint guardado');
+            }
+          }
+          if (tile.type === 'finish') {
+            const k = `f_${gx}_${gz}_${tile.elev}`;
+            if (!(state.race.cooldowns.get(k) > 0)) {
+              state.race.cooldowns.set(k, 3.5);
+              if (!state.race.started) {
+                state.race.started = true;
+                state.race.time = 0;
+                toast('¡Vuelta 1 en marcha!');
+              } else {
+                state.race.lap += 1;
+                state.race.time = 0;
+                SFX.finish();
+                toast(`¡Meta! Vuelta ${state.race.lap}`);
+              }
+            }
+          }
+          if (tile.type === 'cones' || tile.type === 'block' || tile.type === 'barrier') {
+            if (Math.hypot(car.pos.x - gx * TILE, car.pos.z - gz * TILE) < 4.1) car.speed *= 0.6;
+          }
+        } else {
+          car.grounded = false;
+          groundShadow.visible = false;
+          car.vy -= 30 * dt;
+          car.pos.y += car.vy * dt;
+          carBody.rotation.x = THREE.MathUtils.lerp(carBody.rotation.x, 0.25, dt * 4);
+          if (car.pos.y < -28) {
+            carBody.rotation.x = 0;
+            respawnCar('¡Caíste al vacío! Reapareciendo...');
+          }
+        }
+
+        if (tile) carBody.rotation.x = THREE.MathUtils.lerp(carBody.rotation.x, -thr * 0.04, dt * 8);
+
+        state.race.cooldowns.forEach((v, k) => (v - dt <= 0 ? state.race.cooldowns.delete(k) : state.race.cooldowns.set(k, v - dt)));
+
+        carGroup.position.copy(car.pos);
+        carGroup.rotation.y = car.yaw;
+        wheels.forEach((w) => {
+          w.tire.rotation.x += car.speed * dt * 0.65;
+          if (w.front) w.piv.rotation.y = car.steer;
+        });
+
+        if (state.race.started) state.race.time += dt;
+        const kmh = Math.round(Math.abs(car.speed) * 3.2);
+        const hud = byId('lbl-hud');
+        if (hud) hud.textContent = `${kmh} km/h · V${state.race.lap} · ${state.race.time.toFixed(1)}s`;
+        SFX.updateEngine(car.speed / 45, true);
+      }
+
+      let last = performance.now();
+      function loop(now) {
+        requestAnimationFrame(loop);
+        const dt = Math.min(0.05, (now - last) / 1000);
+        last = now;
+
+        state.tiles.forEach((t) => {
+          if (t.type === 'barrier') {
+            t.mesh.traverse((o) => {
+              if (o.userData && o.userData.isBarrier) o.position.x = Math.sin(now * 0.0025 + t.gx) * 3.1;
+            });
+          }
+        });
+
+        if (state.mode === 'play') {
+          stepPlay(dt);
+          const fx = Math.sin(car.yaw);
+          const fz = Math.cos(car.yaw);
+          const desired = new THREE.Vector3(car.pos.x - fx * 15.5, car.pos.y + 8.4, car.pos.z - fz * 15.5);
+          camera.position.lerp(desired, dt * 7);
+          camera.lookAt(car.pos.x + fx * 5, car.pos.y + 1.4, car.pos.z + fz * 5);
+        } else {
+          stepBuildCamera(dt);
+          SFX.updateEngine(0, false);
+          const c = state.cam;
+          camera.position.set(
+            c.target.x + c.radius * Math.sin(c.phi) * Math.sin(c.theta),
+            c.target.y + c.radius * Math.cos(c.phi),
+            c.target.z + c.radius * Math.sin(c.phi) * Math.cos(c.theta)
+          );
+          camera.lookAt(c.target);
+        }
+
+        renderer.render(scene, camera);
+      }
+
+      window.addEventListener('resize', () => {
+        camera.aspect = window.innerWidth / window.innerHeight;
+        camera.updateProjectionMatrix();
+        renderer.setSize(window.innerWidth, window.innerHeight);
+      });
+
+      loadStarterTrack();
+      requestAnimationFrame(loop);
+    })();
+  </script>
+</body>
+</html>

@@ -1,0 +1,1347 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <title>Cocina multijugador: Gran Salón</title>
+  <style>
+    :root {
+      --bg-dark: #120a06;
+      --panel: rgba(31, 18, 12, 0.94);
+      --panel-soft: rgba(52, 30, 19, 0.88);
+      --gold: #f59e0b;
+      --gold-light: #fde68a;
+      --orange: #ea580c;
+      --green: #22c55e;
+      --red: #ef4444;
+      --cyan: #38bdf8;
+      --text: #fff7ed;
+      --muted: #fed7aa;
+      --border: rgba(251, 191, 36, 0.28);
+    }
+
+    * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+
+    html, body {
+      margin: 0;
+      padding: 0;
+      width: 100%;
+      height: 100%;
+      background: var(--bg-dark);
+      color: var(--text);
+      font-family: system-ui, -apple-system, Segoe UI, Roboto, sans-serif;
+      overflow: hidden;
+    }
+
+    #kitchen-canvas {
+      position: fixed;
+      inset: 0;
+      width: 100%;
+      height: 100%;
+      display: block;
+      z-index: 1;
+      touch-action: none;
+    }
+
+    #topbar {
+      position: fixed;
+      top: 0; left: 0; right: 0;
+      height: 58px;
+      z-index: 35;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      padding: 0 12px;
+      background: rgba(16, 9, 5, 0.92);
+      backdrop-filter: blur(10px);
+      border-bottom: 1px solid var(--border);
+    }
+
+    .brand {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      font-weight: 900;
+      font-size: 15px;
+      color: var(--gold-light);
+      cursor: pointer;
+      border: none;
+      background: transparent;
+      padding: 4px 8px;
+      border-radius: 10px;
+    }
+
+    .nav-group { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+
+    .btn {
+      border: 1px solid var(--border);
+      background: var(--panel-soft);
+      color: var(--text);
+      font-weight: 700;
+      font-size: 12px;
+      padding: 7px 11px;
+      border-radius: 10px;
+      cursor: pointer;
+      transition: transform 0.08s ease, background 0.15s ease;
+      display: inline-flex;
+      align-items: center;
+      gap: 5px;
+    }
+    .btn:hover { background: rgba(94, 54, 33, 0.95); }
+    .btn:active { transform: scale(0.96); }
+    .btn-primary {
+      background: linear-gradient(135deg, #f59e0b, #ea580c);
+      color: #190c05;
+      border-color: transparent;
+    }
+    .btn-danger {
+      background: rgba(127, 29, 29, 0.88);
+      border-color: rgba(248, 113, 113, 0.45);
+    }
+    .btn-ok {
+      background: rgba(21, 128, 61, 0.88);
+      border-color: rgba(74, 222, 128, 0.45);
+    }
+
+    .badge-net {
+      font-size: 11px;
+      font-weight: 800;
+      padding: 4px 8px;
+      border-radius: 999px;
+      border: 1px solid var(--border);
+      background: rgba(20, 12, 7, 0.9);
+      color: var(--gold-light);
+    }
+
+    #hud {
+      position: fixed;
+      top: 66px; left: 10px; right: 10px;
+      z-index: 22;
+      display: none;
+      flex-direction: column;
+      gap: 8px;
+      pointer-events: none;
+    }
+    #hud.active { display: flex; }
+
+    .hud-row {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      flex-wrap: wrap;
+    }
+
+    .hud-pill {
+      background: rgba(20, 11, 6, 0.88);
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      padding: 6px 12px;
+      font-size: 12px;
+      font-weight: 700;
+      backdrop-filter: blur(6px);
+      pointer-events: auto;
+    }
+
+    #tickets-strip {
+      display: flex;
+      gap: 8px;
+      overflow-x: auto;
+      padding-bottom: 2px;
+      pointer-events: auto;
+    }
+
+    .ticket {
+      min-width: 195px;
+      background: rgba(28, 16, 9, 0.94);
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      padding: 8px 10px;
+      font-size: 11px;
+      flex-shrink: 0;
+    }
+    .ticket.urgent { border-color: var(--red); }
+    .ticket-bar {
+      height: 5px;
+      border-radius: 999px;
+      background: rgba(255,255,255,0.14);
+      overflow: hidden;
+      margin-top: 5px;
+    }
+    .ticket-fill { height: 100%; background: var(--gold); }
+    .ticket.urgent .ticket-fill { background: var(--red); }
+
+    #touch-controls {
+      position: fixed;
+      left: 0; right: 0; bottom: 14px;
+      z-index: 28;
+      display: none;
+      align-items: flex-end;
+      justify-content: space-between;
+      padding: 0 14px;
+      pointer-events: none;
+    }
+    #touch-controls.active { display: flex; }
+
+    #joy-base {
+      width: 116px; height: 116px;
+      border-radius: 50%;
+      background: rgba(255, 247, 237, 0.14);
+      border: 2px solid rgba(251, 191, 36, 0.6);
+      position: relative;
+      pointer-events: auto;
+      touch-action: none;
+    }
+    #joy-knob {
+      width: 48px; height: 48px;
+      border-radius: 50%;
+      background: linear-gradient(145deg, #fbbf24, #ea580c);
+      border: 2px solid #fff7ed;
+      position: absolute;
+      left: 50%; top: 50%;
+      transform: translate(-50%, -50%);
+      pointer-events: none;
+    }
+
+    .action-pad {
+      display: grid;
+      grid-template-columns: repeat(2, minmax(76px, 1fr));
+      gap: 8px;
+      pointer-events: auto;
+    }
+    .action-btn {
+      padding: 12px 13px;
+      border-radius: 15px;
+      font-weight: 800;
+      font-size: 12px;
+      border: 2px solid rgba(255,255,255,0.22);
+      color: #fff;
+      cursor: pointer;
+    }
+    #btn-touch-act { background: linear-gradient(135deg, #f59e0b, #ea580c); color: #190d06; }
+    #btn-touch-chop { background: rgba(22, 163, 74, 0.92); }
+    #btn-touch-serve { background: rgba(2, 132, 199, 0.92); }
+    #btn-touch-drop { background: rgba(153, 27, 27, 0.92); }
+
+    .overlay-screen {
+      position: fixed;
+      inset: 58px 0 0 0;
+      z-index: 24;
+      display: none;
+      overflow-y: auto;
+      padding: 18px;
+      background: rgba(13, 7, 4, 0.76);
+      backdrop-filter: blur(8px);
+    }
+    .overlay-screen.active { display: block; }
+
+    .card {
+      max-width: 1140px;
+      margin: 0 auto;
+      background: var(--panel);
+      border: 1px solid var(--border);
+      border-radius: 22px;
+      padding: 20px;
+      box-shadow: 0 24px 60px rgba(0,0,0,0.6);
+    }
+
+    .grid-2 { display: grid; grid-template-columns: repeat(auto-fit, minmax(310px, 1fr)); gap: 16px; }
+    .grid-3 { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 12px; }
+    .stats-row { display: grid; grid-template-columns: repeat(auto-fit, minmax(120px, 1fr)); gap: 10px; }
+
+    .stat-box {
+      background: rgba(18, 10, 6, 0.85);
+      border: 1px solid rgba(251, 191, 36, 0.2);
+      border-radius: 14px;
+      padding: 10px 12px;
+    }
+    .stat-val { font-size: 20px; font-weight: 900; color: var(--gold-light); }
+    .stat-lbl { font-size: 11px; color: var(--muted); text-transform: uppercase; font-weight: 700; }
+
+    input, select, textarea {
+      width: 100%;
+      padding: 10px 12px;
+      border-radius: 10px;
+      border: 1px solid var(--border);
+      background: rgba(18, 10, 6, 0.92);
+      color: var(--text);
+      font-size: 13px;
+      font-family: inherit;
+    }
+    label { display: block; font-size: 11px; color: var(--muted); font-weight: 700; margin-bottom: 4px; text-transform: uppercase; }
+
+    .avatar-box {
+      width: 82px; height: 82px;
+      border-radius: 18px;
+      overflow: hidden;
+      border: 2px solid var(--gold);
+      flex-shrink: 0;
+      background: #fef3c7;
+    }
+
+    .list-item {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      padding: 10px 12px;
+      border-radius: 12px;
+      background: rgba(19, 11, 6, 0.86);
+      border: 1px solid rgba(251, 191, 36, 0.16);
+    }
+
+    .chat-box {
+      background: rgba(14, 8, 5, 0.9);
+      border: 1px solid var(--border);
+      border-radius: 14px;
+      padding: 10px;
+      height: 190px;
+      overflow-y: auto;
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+      font-size: 12px;
+    }
+
+    #toast {
+      position: fixed;
+      right: 14px;
+      bottom: 14px;
+      z-index: 60;
+      max-width: 360px;
+      background: rgba(24, 14, 8, 0.96);
+      border: 1px solid var(--gold);
+      color: var(--gold-light);
+      padding: 10px 14px;
+      border-radius: 12px;
+      font-size: 12px;
+      font-weight: 700;
+      opacity: 0;
+      transform: translateY(8px);
+      transition: opacity 0.2s, transform 0.2s;
+      pointer-events: none;
+    }
+    #toast.show { opacity: 1; transform: translateY(0); }
+  </style>
+</head>
+<body>
+  <canvas id="kitchen-canvas"></canvas>
+
+  <header id="topbar">
+    <button id="nav-home" class="brand">
+      <span>🍳</span>
+      <span>Gran Salón</span>
+    </button>
+    <div class="nav-group">
+      <span id="net-badge" class="badge-net">⚡ Local/Sync</span>
+      <button id="nav-rooms" class="btn">Salas</button>
+      <button id="nav-profile" class="btn">Perfil y Amigos</button>
+      <button id="nav-cloud" class="btn">☁️ Nube</button>
+      <button id="nav-sound" class="btn">🔊 Audio</button>
+      <button id="nav-exit-game" class="btn btn-danger" style="display:none;">Salir</button>
+    </div>
+  </header>
+
+  <div id="hud">
+    <div class="hud-row">
+      <div class="hud-pill">⭐ Pts: <span id="hud-score">0</span> | 🔥 Combo: x<span id="hud-combo">1</span> | ⏱️ <span id="hud-time">02:30</span></div>
+      <div class="hud-pill" id="hud-holding">Manos: Vacías</div>
+      <div class="hud-pill">
+        <button id="btn-zoom" class="btn" style="padding:3px 8px;font-size:11px;">🔍 Zoom</button>
+        <button id="btn-emote" class="btn" style="padding:3px 8px;font-size:11px;">😄 Emote</button>
+        <span id="hud-status" style="margin-left:6px;color:var(--gold-light);">En línea</span>
+      </div>
+    </div>
+    <div id="tickets-strip"></div>
+  </div>
+
+  <div id="touch-controls">
+    <div id="joy-base"><div id="joy-knob"></div></div>
+    <div class="action-pad">
+      <button id="btn-touch-act" class="action-btn">🍳 Agarrar/Usar</button>
+      <button id="btn-touch-chop" class="action-btn">🔪 Cortar</button>
+      <button id="btn-touch-serve" class="action-btn">🛎️ Servir</button>
+      <button id="btn-touch-drop" class="action-btn">✋ Soltar</button>
+    </div>
+  </div>
+
+  <!-- 1. INICIO -->
+  <section id="screen-home" class="overlay-screen active">
+    <div class="card">
+      <div class="grid-2" style="align-items:center;">
+        <div>
+          <div style="font-size:12px; color:var(--gold); font-weight:800; margin-bottom:6px;">MAPA 2400×1600 • HASTA 8 CHEFS • GITHUB PAGES + FIREBASE</div>
+          <h1 style="margin:0 0 10px; font-size:34px; line-height:1.1;">Cocina multijugador: Gran Salón</h1>
+          <p style="margin:0 0 14px; color:var(--muted); font-size:14px; line-height:1.55;">
+            Cocina paso a paso en un salón gigante: lleva la carne al fogón (vigila que no se queme), corta lechuga y tomate en tablas, arma hamburguesas, ensaladas y tacos en los mesones y entrega en la ventanilla.
+          </p>
+          <div class="stats-row" style="margin-bottom:14px;">
+            <div class="stat-box"><div class="stat-val" id="home-lvl">Nv. 1</div><div class="stat-lbl">Nivel</div></div>
+            <div class="stat-box"><div class="stat-val" id="home-coins">0</div><div class="stat-lbl">Monedas</div></div>
+            <div class="stat-box"><div class="stat-val" id="home-dishes">0</div><div class="stat-lbl">Platos</div></div>
+          </div>
+          <div style="display:flex; gap:10px; flex-wrap:wrap;">
+            <button id="btn-go-rooms" class="btn btn-primary" style="padding:12px 18px; font-size:14px;">🏠 Ver / Crear Salas</button>
+            <button id="btn-quick-play" class="btn" style="padding:12px 18px; font-size:14px;">⚡ Partida Rápida (8 Chefs)</button>
+          </div>
+        </div>
+        <div class="list-item" style="padding:18px;">
+          <div style="display:flex; gap:14px; align-items:center;">
+            <div id="home-avatar" class="avatar-box"></div>
+            <div>
+              <div style="font-size:11px; color:var(--muted); font-weight:700;">CHEF ACTIVO</div>
+              <div id="home-name" style="font-size:22px; font-weight:800;">Damiel</div>
+              <div id="home-code" style="font-size:12px; color:var(--gold-light); font-family:monospace;"></div>
+              <button id="home-regen-avatar" class="btn" style="margin-top:8px;">🎲 Regenerar Avatar</button>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- 2. PERFIL Y AMIGOS -->
+  <section id="screen-profile" class="overlay-screen">
+    <div class="card grid-2">
+      <div style="display:flex; flex-direction:column; gap:12px;">
+        <h2 style="margin:0;">Mi Perfil y Progreso</h2>
+        <div style="display:flex; gap:14px; align-items:center;">
+          <div id="profile-avatar" class="avatar-box"></div>
+          <div style="display:flex; gap:8px; flex-wrap:wrap;">
+            <button id="profile-regen-avatar" class="btn btn-primary">🎲 Nuevo Avatar</button>
+            <button id="profile-copy-code" class="btn">📋 Copiar Código</button>
+          </div>
+        </div>
+        <div class="stats-row">
+          <div class="stat-box"><div class="stat-val" id="prof-lvl">1</div><div class="stat-lbl">Nivel</div></div>
+          <div class="stat-box"><div class="stat-val" id="prof-xp">0 XP</div><div class="stat-lbl">Experiencia</div></div>
+          <div class="stat-box"><div class="stat-val" id="prof-streak">0</div><div class="stat-lbl">Racha</div></div>
+        </div>
+        <div>
+          <label for="input-name">Nombre del Chef</label>
+          <input id="input-name" maxlength="18" value="Damiel" />
+        </div>
+        <div>
+          <label for="input-color">Color de Delantal</label>
+          <select id="input-color">
+            <option value="#f97316">Naranja Cocina</option>
+            <option value="#ef4444">Rojo Tomate</option>
+            <option value="#22c55e">Verde Albahaca</option>
+            <option value="#3b82f6">Azul Cielo</option>
+            <option value="#a855f7">Morado Uva</option>
+            <option value="#eab308">Amarillo Queso</option>
+            <option value="#06b6d4">Cian</option>
+            <option value="#ec4899">Rosa Fresa</option>
+          </select>
+        </div>
+        <button id="btn-save-profile" class="btn btn-primary">💾 Guardar Perfil</button>
+      </div>
+
+      <div style="display:flex; flex-direction:column; gap:12px;">
+        <h2 style="margin:0;">Buscar y Agregar Amigos</h2>
+        <div style="display:flex; gap:8px;">
+          <input id="input-friend-search" placeholder="Buscar por nombre o código CHEF-XXXX..." />
+          <button id="btn-add-friend" class="btn btn-primary" style="white-space:nowrap;">+ Agregar</button>
+        </div>
+        <div id="friends-list" style="display:flex; flex-direction:column; gap:8px; max-height:340px; overflow-y:auto;"></div>
+      </div>
+    </div>
+  </section>
+
+  <!-- 3. SALAS -->
+  <section id="screen-rooms" class="overlay-screen">
+    <div class="card grid-2">
+      <div style="display:flex; flex-direction:column; gap:12px;">
+        <h2 style="margin:0;">Crear Sala (Hasta 8 Chefs)</h2>
+        <div>
+          <label for="room-name">Nombre de la Sala</label>
+          <input id="room-name" placeholder="Gran Salón de Damiel" />
+        </div>
+        <div class="grid-3">
+          <div>
+            <label for="room-diff">Dificultad</label>
+            <select id="room-diff">
+              <option value="Fácil">Fácil</option>
+              <option value="Normal" selected>Normal</option>
+              <option value="Difícil">Difícil</option>
+              <option value="Caos">Caos</option>
+            </select>
+          </div>
+          <div>
+            <label for="room-max">Máx. Jugadores</label>
+            <select id="room-max">
+              <option value="2">2</option><option value="3">3</option><option value="4">4</option>
+              <option value="5">5</option><option value="6">6</option><option value="7">7</option>
+              <option value="8" selected>8 (Máximo)</option>
+            </select>
+          </div>
+          <div>
+            <label for="room-mix">Menú</label>
+            <select id="room-mix">
+              <option value="all" selected>Completo</option>
+              <option value="burgers">Solo Burgers</option>
+              <option value="fresh">Ensaladas & Tacos</option>
+            </select>
+          </div>
+        </div>
+        <button id="btn-create-room" class="btn btn-primary">🚀 Crear Sala y Copiar Enlace</button>
+      </div>
+
+      <div style="display:flex; flex-direction:column; gap:12px;">
+        <h2 style="margin:0;">Salas Activas</h2>
+        <div id="rooms-list" style="display:flex; flex-direction:column; gap:8px; max-height:360px; overflow-y:auto;"></div>
+      </div>
+    </div>
+  </section>
+
+  <!-- 4. SALA DE ESPERA -->
+  <section id="screen-lobby" class="overlay-screen">
+    <div class="card">
+      <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:10px; margin-bottom:14px;">
+        <div>
+          <h2 id="lobby-title" style="margin:0;">Sala</h2>
+          <div id="lobby-meta" style="font-size:12px; color:var(--muted);"></div>
+        </div>
+        <div style="display:flex; gap:8px; flex-wrap:wrap;">
+          <button id="btn-copy-link" class="btn">🔗 Copiar Enlace</button>
+          <button id="btn-toggle-ready" class="btn btn-ok">✅ Estoy Listo</button>
+          <button id="btn-fill-bots" class="btn">🤖 Completar Chefs</button>
+          <button id="btn-start-match" class="btn btn-primary">🔥 Iniciar Partida</button>
+          <button id="btn-leave-lobby" class="btn btn-danger">Salir</button>
+        </div>
+      </div>
+      <div class="grid-2">
+        <div id="lobby-players" class="grid-3"></div>
+        <div style="display:flex;flex-direction:column;gap:8px;">
+          <div style="font-size:12px;font-weight:800;color:var(--gold-light);">💬 Chat de la Sala</div>
+          <div id="lobby-chat" class="chat-box"></div>
+          <div style="display:flex;gap:8px;">
+            <input id="input-chat" placeholder="Escribe un mensaje a tu equipo..." />
+            <button id="btn-send-chat" class="btn btn-primary">Enviar</button>
+          </div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- 5. NUBE (FIREBASE DIAGNÓSTICO Y CONFIGURACIÓN) -->
+  <section id="screen-cloud" class="overlay-screen">
+    <div class="card">
+      <h2 style="margin:0 0 8px;">☁️ Multijugador Real Entre Dispositivos (Firebase)</h2>
+      <p style="margin:0 0 14px;font-size:13px;color:var(--muted);line-height:1.5;">
+        En GitHub Pages, pega aquí el JSON de tu proyecto Firebase (Auth Anónimo + Firestore habilitado) para que amigos en otros celulares o países entren a la misma sala usando <code>?room=CODIGO</code>. Si no hay claves, el juego sigue funcionando sin errores usando sincronización local/pestañas.
+      </p>
+      <textarea id="firebase-config-input" rows="6" placeholder='{"apiKey":"...","authDomain":"...","projectId":"...","appId":"..."}'></textarea>
+      <div style="display:flex;gap:8px;margin-top:10px;flex-wrap:wrap;">
+        <button id="btn-save-firebase" class="btn btn-primary">Conectar Firebase</button>
+        <button id="btn-clear-firebase" class="btn btn-danger">Usar Modo Local/Pestañas</button>
+      </div>
+      <div id="cloud-diag" style="margin-top:12px;font-size:12px;color:var(--gold-light);font-family:monospace;"></div>
+    </div>
+  </section>
+
+  <div id="toast"></div>
+
+  <script type="module">
+    /**
+     * Cocina multijugador: Gran Salón
+     * Arquitectura modular en un solo archivo:
+     * Config, AudioEngine, AvatarGenerator, Recipes, StorageSync,
+     * WorldMap, Renderer, GameEngine, UIController.
+     */
+
+    // ---------------- 1. CONFIG ----------------
+    const Config = {
+      WORLD_W: 2400,
+      WORLD_H: 1600,
+      CHANNEL_NAME: 'gran_salon_cocina_v2',
+      STORAGE_PROFILE: 'gran_salon_profile_v2',
+      STORAGE_ROOMS: 'gran_salon_rooms_v2',
+      STORAGE_FB: 'gran_salon_firebase_cfg_v2',
+      DIFF: {
+        'Fácil':   { time: 190, ticketTime: 70, cookTime: 2.8, burnTime: 12.5, chopTime: 1.1, mult: 1.0 },
+        'Normal':  { time: 160, ticketTime: 55, cookTime: 3.6, burnTime: 10.0, chopTime: 1.4, mult: 1.3 },
+        'Difícil': { time: 140, ticketTime: 44, cookTime: 4.3, burnTime: 8.2,  chopTime: 1.7, mult: 1.7 },
+        'Caos':    { time: 125, ticketTime: 36, cookTime: 5.0, burnTime: 6.8,  chopTime: 2.0, mult: 2.2 }
+      }
+    };
+
+    // ---------------- 2. AUDIO ENGINE ----------------
+    const AudioEngine = (() => {
+      let ctx = null;
+      let enabled = true;
+      function tone(freq, type, dur, vol) {
+        if (!enabled) return;
+        try {
+          const AC = window.AudioContext || window.webkitAudioContext;
+          if (!AC) return;
+          if (!ctx) ctx = new AC();
+          if (ctx.state === 'suspended') ctx.resume().catch(() => {});
+          const osc = ctx.createOscillator();
+          const gain = ctx.createGain();
+          osc.type = type || 'triangle';
+          osc.frequency.value = freq;
+          gain.gain.value = vol || 0.06;
+          osc.connect(gain);
+          gain.connect(ctx.destination);
+          osc.start();
+          osc.stop(ctx.currentTime + (dur || 0.1));
+        } catch (_) {}
+      }
+      return {
+        toggle() { enabled = !enabled; return enabled; },
+        isEnabled() { return enabled; },
+        pickup() { tone(560, 'triangle', 0.06, 0.06); },
+        chop() { tone(390, 'square', 0.055, 0.05); },
+        sizzle() { tone(920, 'sawtooth', 0.04, 0.025); },
+        serve() { tone(780, 'triangle', 0.14, 0.08); setTimeout(() => tone(1040, 'triangle', 0.16, 0.07), 70); },
+        burn() { tone(145, 'sawtooth', 0.24, 0.08); }
+      };
+    })();
+
+    // ---------------- 3. AVATAR GENERATOR ----------------
+    const AvatarGenerator = {
+      svg(seed, color) {
+        const s = Math.abs(Number(seed) || 1);
+        const skins = ['#ffdbac', '#f1c27d', '#e0ac69', '#c68642', '#8d5524'];
+        const hairs = ['#23150e', '#5c3a21', '#b45309', '#111827', '#7c2d12'];
+        const bgs = ['#fef3c7', '#ffedd5', '#dcfce7', '#e0f2fe', '#fae8ff'];
+        const skin = skins[s % skins.length];
+        const hair = hairs[(s * 3) % hairs.length];
+        const bg = bgs[(s * 5) % bgs.length];
+        const hat = s % 3;
+        return `<svg viewBox="0 0 100 100" xmlns="http://www.w3.org/2000/svg">
+          <rect width="100" height="100" fill="${bg}"/>
+          <ellipse cx="50" cy="96" rx="34" ry="22" fill="${color || '#f97316'}"/>
+          <rect x="38" y="66" width="24" height="28" rx="6" fill="#fff"/>
+          <circle cx="50" cy="49" r="20" fill="${skin}"/>
+          <path d="M30 45 Q50 26 70 45" fill="${hair}"/>
+          <circle cx="42" cy="50" r="2.8" fill="#1f2937"/>
+          <circle cx="58" cy="50" r="2.8" fill="#1f2937"/>
+          <path d="M44 59 Q50 64 56 59" stroke="#7c2d12" stroke-width="2.5" fill="none" stroke-linecap="round"/>
+          ${hat === 0
+            ? '<path d="M31 35 C22 22, 35 10, 50 15 C65 10, 78 22, 69 35 Z" fill="#fff" stroke="#d6d3d1" stroke-width="2"/>'
+            : hat === 1
+              ? `<rect x="29" y="31" width="42" height="9" rx="4" fill="${color || '#f97316'}"/>`
+              : '<path d="M30 37 Q50 24 70 37 L77 41 L30 41 Z" fill="#f59e0b"/>'}
+        </svg>`;
+      }
+    };
+
+    // ---------------- 4. RECIPES ----------------
+    const Recipes = {
+      LABELS: {
+        carne: '🥩 Carne cruda',
+        carne_cocida: '🍖 Carne cocida',
+        carne_quemada: '⬛ Carne quemada',
+        lechuga: '🥬 Lechuga',
+        lechuga_cortada: '🥗 Lechuga cortada',
+        tomate: '🍅 Tomate',
+        tomate_cortado: '🍅 Tomate cortado',
+        pan: '🍞 Pan',
+        tortilla: '🫓 Tortilla',
+        burger: '🍔 Hamburguesa',
+        salad: '🥗 Ensalada',
+        taco: '🌮 Taco Real'
+      },
+      CATALOG: [
+        { id: 'burger', name: 'Hamburguesa', emoji: '🍔', pts: 190, group: 'burgers', steps: 'Carne→Fogón, Lechuga/Tomate→Tabla, Pan+Capas→Mesón' },
+        { id: 'salad',  name: 'Ensalada',      emoji: '🥗', pts: 130, group: 'fresh',   steps: 'Lechuga+Tomate→Tabla→Mesón' },
+        { id: 'taco',   name: 'Taco Real',     emoji: '🌮', pts: 170, group: 'fresh',   steps: 'Carne→Fogón, Tomate→Tabla, Tortilla+Capas→Mesón' }
+      ],
+      evaluateLayers(layers) {
+        const has = (k) => layers.includes(k);
+        if (has('pan') && has('carne_cocida') && has('lechuga_cortada') && has('tomate_cortado')) return 'burger';
+        if (has('tortilla') && has('carne_cocida') && has('tomate_cortado')) return 'taco';
+        if (has('lechuga_cortada') && has('tomate_cortado') && !has('pan') && !has('tortilla')) return 'salad';
+        return null;
+      },
+      forMix(mix) {
+        if (mix === 'burgers') return this.CATALOG.filter(r => r.group === 'burgers');
+        if (mix === 'fresh') return this.CATALOG.filter(r => r.group === 'fresh');
+        return this.CATALOG;
+      }
+    };
+
+    // ---------------- 5. STORAGE & CLOUD SYNC ----------------
+    const CloudSync = {
+      mode: 'local',
+      db: null,
+      auth: null,
+      user: null,
+      unsubRooms: null,
+      channel: ('BroadcastChannel' in window) ? new BroadcastChannel(Config.CHANNEL_NAME) : null,
+
+      loadProfile() {
+        try {
+          const raw = localStorage.getItem(Config.STORAGE_PROFILE);
+          if (raw) return JSON.parse(raw);
+        } catch (_) {}
+        return {
+          id: 'chef-' + Math.random().toString(36).slice(2, 8),
+          code: 'CHEF-' + Math.floor(1000 + Math.random() * 9000),
+          name: 'Damiel',
+          color: '#f97316',
+          seed: Math.floor(1 + Math.random() * 900),
+          level: 1,
+          xp: 0,
+          coins: 120,
+          dishes: 0,
+          streak: 0,
+          friends: [
+            { id: 'f1', code: 'CHEF-1042', name: 'Sofía', color: '#ec4899', seed: 11, online: true },
+            { id: 'f2', code: 'CHEF-2291', name: 'Mateo', color: '#3b82f6', seed: 27, online: true },
+            { id: 'f3', code: 'CHEF-3810', name: 'Valeria', color: '#22c55e', seed: 44, online: false }
+          ]
+        };
+      },
+
+      saveProfile(profile) {
+        try { localStorage.setItem(Config.STORAGE_PROFILE, JSON.stringify(profile)); } catch (_) {}
+      },
+
+      loadRooms() {
+        try {
+          const raw = localStorage.getItem(Config.STORAGE_ROOMS);
+          if (raw) {
+            const arr = JSON.parse(raw);
+            if (Array.isArray(arr) && arr.length) return arr;
+          }
+        } catch (_) {}
+        return [
+          {
+            id: 'SALON-01',
+            name: 'Gran Salón Principal',
+            difficulty: 'Normal',
+            maxPlayers: 8,
+            mix: 'all',
+            status: 'waiting',
+            players: [
+              { id: 'bot-1', name: 'Sofía', color: '#ec4899', seed: 11, ready: true, isBot: true },
+              { id: 'bot-2', name: 'Mateo', color: '#3b82f6', seed: 27, ready: true, isBot: true }
+            ],
+            chat: [{ author: 'Sistema', text: 'Bienvenidos al Gran Salón (hasta 8 chefs).' }]
+          }
+        ];
+      },
+
+      async connectFirebase(rawJson, onRemoteRooms, onDiag) {
+        if (!rawJson) {
+          this.mode = 'local';
+          onDiag('Modo Local/Pestañas activo (sin claves Firebase).');
+          return;
+        }
+        try {
+          const cfg = JSON.parse(rawJson);
+          const { initializeApp, getApps } = await import('https://www.gstatic.com/firebasejs/11.6.1/firebase-app.js');
+          const { getAuth, signInAnonymously } = await import('https://www.gstatic.com/firebasejs/11.6.1/firebase-auth.js');
+          const { getFirestore, collection, onSnapshot } = await import('https://www.gstatic.com/firebasejs/11.6.1/firebase-firestore.js');
+
+          const app = getApps().length ? getApps()[0] : initializeApp(cfg);
+          this.auth = getAuth(app);
+          const cred = await signInAnonymously(this.auth);
+          this.user = cred.user;
+          this.db = getFirestore(app);
+          this.mode = 'firebase';
+
+          if (this.unsubRooms) this.unsubRooms();
+          const colRef = collection(this.db, 'gran_salon_rooms');
+          this.unsubRooms = onSnapshot(colRef, (snap) => {
+            const list = [];
+            snap.forEach(doc => list.push({ id: doc.id, ...doc.data() }));
+            if (list.length) onRemoteRooms(list);
+          }, (err) => {
+            onDiag('Error Firestore: ' + err.message + ' (respaldo local activo)');
+          });
+          onDiag('Conectado a Firebase Firestore como ' + this.user.uid);
+        } catch (e) {
+          this.mode = 'local';
+          onDiag('Respaldo local activo: ' + e.message);
+        }
+      },
+
+      async pushRoom(room) {
+        try { localStorage.setItem(Config.STORAGE_ROOMS, JSON.stringify(appState.rooms)); } catch (_) {}
+        if (this.channel) {
+          try { this.channel.postMessage({ type: 'rooms', rooms: appState.rooms }); } catch (_) {}
+        }
+        if (this.mode === 'firebase' && this.db && this.user) {
+          try {
+            const { doc, setDoc } = await import('https://www.gstatic.com/firebasejs/11.6.1/firebase-firestore.js');
+            await setDoc(doc(this.db, 'gran_salon_rooms', room.id), room, { merge: true });
+          } catch (_) {}
+        }
+      }
+    };
+
+    // ---------------- 6. WORLD MAP ----------------
+    const WorldMap = {
+      createStations() {
+        const s = [];
+        const pantry = [
+          { item: 'carne', label: '🥩 Carne', x: 420 },
+          { item: 'lechuga', label: '🥬 Lechuga', x: 660 },
+          { item: 'tomate', label: '🍅 Tomate', x: 900 },
+          { item: 'pan', label: '🍞 Pan', x: 1140 },
+          { item: 'tortilla', label: '🫓 Tortilla', x: 1380 }
+        ];
+        pantry.forEach(p => s.push({ id: 'p-' + p.item, type: 'pantry', item: p.item, label: p.label, x: p.x, y: 230, w: 175, h: 98, color: '#7c2d12' }));
+        s.push({ id: 'chop-1', type: 'chop', label: '🔪 Tabla 1', x: 500, y: 1190, w: 225, h: 108, color: '#92400e', item: null, progress: 0 });
+        s.push({ id: 'chop-2', type: 'chop', label: '🔪 Tabla 2', x: 780, y: 1190, w: 225, h: 108, color: '#92400e', item: null, progress: 0 });
+        [1140, 1415, 1690].forEach((x, i) => {
+          s.push({ id: 'stove-' + i, type: 'stove', label: '🔥 Fogón ' + (i + 1), x, y: 1190, w: 225, h: 108, color: '#451a03', item: null, progress: 0, burn: 0 });
+        });
+        s.push({ id: 'prep-1', type: 'prep', label: '🍔 Mesón 1', x: 1020, y: 700, w: 250, h: 118, color: '#1e3a5f', layers: [] });
+        s.push({ id: 'prep-2', type: 'prep', label: '🌮 Mesón 2', x: 1360, y: 700, w: 250, h: 118, color: '#1e3a5f', layers: [] });
+        s.push({ id: 'serve', type: 'serve', label: '🛎️ Entrega', x: 2050, y: 630, w: 190, h: 300, color: '#14532d' });
+        s.push({ id: 'trash', type: 'trash', label: '🗑️ Basura', x: 160, y: 630, w: 180, h: 280, color: '#3f1d1d' });
+        return s;
+      }
+    };
+
+    // ---------------- 7. APP STATE & UI ----------------
+    const appState = {
+      screen: 'home',
+      mode: 'menu',
+      profile: CloudSync.loadProfile(),
+      rooms: CloudSync.loadRooms(),
+      currentRoomId: null,
+      zoom: 1
+    };
+
+    function toast(msg) {
+      const el = document.getElementById('toast');
+      el.textContent = msg;
+      el.classList.add('show');
+      clearTimeout(toast._t);
+      toast._t = setTimeout(() => el.classList.remove('show'), 2500);
+    }
+
+    function showScreen(name) {
+      appState.screen = name;
+      ['home', 'profile', 'rooms', 'lobby', 'cloud'].forEach(k => {
+        document.getElementById('screen-' + k).classList.toggle('active', k === name);
+      });
+      const playing = appState.mode === 'playing';
+      document.getElementById('hud').classList.toggle('active', playing);
+      document.getElementById('touch-controls').classList.toggle('active', playing);
+      document.getElementById('nav-exit-game').style.display = playing ? 'inline-flex' : 'none';
+      if (name === 'profile') renderFriends();
+      if (name === 'rooms') renderRooms();
+      if (name === 'lobby') renderLobby();
+    }
+
+    function syncProfileUI() {
+      const p = appState.profile;
+      const svg = AvatarGenerator.svg(p.seed, p.color);
+      document.getElementById('home-avatar').innerHTML = svg;
+      document.getElementById('profile-avatar').innerHTML = svg;
+      document.getElementById('home-name').textContent = p.name;
+      document.getElementById('home-code').textContent = p.code;
+      document.getElementById('home-lvl').textContent = 'Nv. ' + p.level;
+      document.getElementById('home-coins').textContent = p.coins;
+      document.getElementById('home-dishes').textContent = p.dishes;
+      document.getElementById('prof-lvl').textContent = p.level;
+      document.getElementById('prof-xp').textContent = p.xp + ' XP';
+      document.getElementById('prof-streak').textContent = p.streak;
+      document.getElementById('input-name').value = p.name;
+      document.getElementById('input-color').value = p.color;
+    }
+
+    function renderFriends() {
+      const q = document.getElementById('input-friend-search').value.trim().toLowerCase();
+      const wrap = document.getElementById('friends-list');
+      wrap.innerHTML = '';
+      appState.profile.friends
+        .filter(f => !q || f.name.toLowerCase().includes(q) || f.code.toLowerCase().includes(q))
+        .forEach(f => {
+          const row = document.createElement('div');
+          row.className = 'list-item';
+          row.innerHTML = `
+            <div style="display:flex;gap:10px;align-items:center;">
+              <div style="width:40px;height:40px;border-radius:10px;overflow:hidden;">${AvatarGenerator.svg(f.seed, f.color)}</div>
+              <div>
+                <div style="font-weight:700;font-size:13px;">${f.name} <span style="color:${f.online ? '#4ade80' : '#9ca3af'};">${f.online ? '● Online' : '○ Offline'}</span></div>
+                <div style="font-size:11px;font-family:monospace;color:var(--gold-light);">${f.code}</div>
+              </div>
+            </div>
+            <button class="btn">Invitar</button>`;
+          row.querySelector('button').onclick = () => toast(`Invitación enviada a ${f.name}`);
+          wrap.appendChild(row);
+        });
+    }
+
+    function renderRooms() {
+      const wrap = document.getElementById('rooms-list');
+      wrap.innerHTML = '';
+      appState.rooms.forEach(r => {
+        const max = Math.min(8, Math.max(2, Number(r.maxPlayers) || 8));
+        const count = (r.players || []).length;
+        const row = document.createElement('div');
+        row.className = 'list-item';
+        row.innerHTML = `
+          <div>
+            <div style="font-weight:800;font-size:14px;">${r.name}</div>
+            <div style="font-size:11px;color:var(--muted);">${r.id} • ${r.difficulty} • 👥 ${count}/${max}</div>
+          </div>
+          <button class="btn btn-primary" ${count >= max ? 'disabled' : ''}>${count >= max ? 'Llena' : 'Unirse'}</button>`;
+        if (count < max) row.querySelector('button').onclick = () => joinRoom(r.id);
+        wrap.appendChild(row);
+      });
+    }
+
+    function currentRoom() {
+      return appState.rooms.find(r => r.id === appState.currentRoomId) || null;
+    }
+
+    function joinRoom(id) {
+      const r = appState.rooms.find(x => x.id === id);
+      if (!r) return;
+      const max = Math.min(8, Math.max(2, Number(r.maxPlayers) || 8));
+      r.players = r.players || [];
+      if (!r.players.some(p => p.id === appState.profile.id)) {
+        if (r.players.length >= max) { toast('Sala llena'); return; }
+        r.players.push({ id: appState.profile.id, name: appState.profile.name, color: appState.profile.color, seed: appState.profile.seed, ready: false, isBot: false });
+      }
+      appState.currentRoomId = r.id;
+      CloudSync.pushRoom(r);
+      showScreen('lobby');
+    }
+
+    function fillRoomWithBots() {
+      const r = currentRoom();
+      if (!r) return;
+      const max = Math.min(8, Math.max(2, Number(r.maxPlayers) || 8));
+      const names = ['Chef Leo', 'Chef Mia', 'Chef Nico', 'Chef Luna', 'Chef Dani', 'Chef Zoe', 'Chef Enzo'];
+      const colors = ['#ef4444', '#22c55e', '#3b82f6', '#a855f7', '#eab308', '#06b6d4', '#ec4899'];
+      r.players = r.players || [];
+      while (r.players.length < max) {
+        const i = r.players.length;
+        r.players.push({ id: 'bot-' + Date.now() + '-' + i, name: names[i % names.length], color: colors[i % colors.length], seed: 30 + i * 23, ready: true, isBot: true });
+      }
+      CloudSync.pushRoom(r);
+      renderLobby();
+    }
+
+    function renderLobby() {
+      const r = currentRoom();
+      if (!r) return;
+      const max = Math.min(8, Math.max(2, Number(r.maxPlayers) || 8));
+      document.getElementById('lobby-title').textContent = r.name;
+      document.getElementById('lobby-meta').textContent = `Código: ${r.id} • ${r.difficulty} • 👥 ${(r.players || []).length}/${max}`;
+      const grid = document.getElementById('lobby-players');
+      grid.innerHTML = '';
+      (r.players || []).forEach(p => {
+        const el = document.createElement('div');
+        el.className = 'list-item';
+        el.innerHTML = `<div style="display:flex;gap:8px;align-items:center;">
+          <div style="width:40px;height:40px;border-radius:10px;overflow:hidden;border:2px solid ${p.color};">${AvatarGenerator.svg(p.seed, p.color)}</div>
+          <div><div style="font-weight:800;font-size:12px;">${p.name}</div><div style="font-size:10px;color:${p.ready ? '#4ade80' : '#fbbf24'};">${p.ready ? '✓ Listo' : 'Esperando'}</div></div>
+        </div>`;
+        grid.appendChild(el);
+      });
+      const chat = document.getElementById('lobby-chat');
+      chat.innerHTML = '';
+      (r.chat || []).forEach(m => {
+        const d = document.createElement('div');
+        d.innerHTML = `<strong style="color:var(--gold-light);">${m.author}:</strong> ${m.text}`;
+        chat.appendChild(d);
+      });
+      chat.scrollTop = chat.scrollHeight;
+    }
+
+    // ---------------- 8. GAME ENGINE & RENDERER ----------------
+    const game = {
+      diffCfg: Config.DIFF['Normal'],
+      score: 0,
+      combo: 1,
+      timeLeft: 160,
+      spawnTimer: 0,
+      tickets: [],
+      stations: [],
+      chefs: [],
+      particles: [],
+      camera: { x: 1100, y: 760 },
+      keys: new Set(),
+      joy: { x: 0, y: 0 }
+    };
+
+    function spawnTicket() {
+      const r = currentRoom();
+      const pool = Recipes.forMix(r ? r.mix : 'all');
+      if (game.tickets.length >= 5 || !pool.length) return;
+      const rec = pool[Math.floor(Math.random() * pool.length)];
+      game.tickets.push({ uid: Math.random().toString(36).slice(2, 7), recipe: rec, timeLeft: game.diffCfg.ticketTime, maxTime: game.diffCfg.ticketTime });
+      renderTickets();
+    }
+
+    function renderTickets() {
+      const strip = document.getElementById('tickets-strip');
+      strip.innerHTML = '';
+      game.tickets.forEach(t => {
+        const pct = Math.max(0, (t.timeLeft / t.maxTime) * 100);
+        const div = document.createElement('div');
+        div.className = 'ticket' + (pct < 28 ? ' urgent' : '');
+        div.innerHTML = `<div><strong>${t.recipe.emoji} ${t.recipe.name}</strong> (+${t.recipe.pts})</div>
+          <div style="font-size:10px;color:var(--muted);">${t.recipe.steps}</div>
+          <div class="ticket-bar"><div class="ticket-fill" style="width:${pct}%"></div></div>`;
+        strip.appendChild(div);
+      });
+    }
+
+    function nearestStation(chef) {
+      let best = null, bestD = 165;
+      for (const st of game.stations) {
+        const d = Math.hypot(chef.x - (st.x + st.w / 2), chef.y - (st.y + st.h / 2));
+        if (d < bestD) { bestD = d; best = st; }
+      }
+      return best;
+    }
+
+    function chefAction(chef, mode) {
+      const st = nearestStation(chef);
+      if (!st) return;
+      if (mode === 'chop' && st.type === 'chop') {
+        if (!st.item && (chef.holding === 'tomate' || chef.holding === 'lechuga')) {
+          st.item = chef.holding; st.progress = 0; chef.holding = null; AudioEngine.chop(); return;
+        }
+        if (st.item === 'tomate' || st.item === 'lechuga') {
+          st.progress = Math.min(1, st.progress + 0.5); AudioEngine.chop();
+          if (st.progress >= 1) st.item = st.item === 'tomate' ? 'tomate_cortado' : 'lechuga_cortada';
+          return;
+        }
+      }
+      if (st.type === 'pantry' && !chef.holding) { chef.holding = st.item; AudioEngine.pickup(); }
+      else if (st.type === 'trash' && chef.holding) { chef.holding = null; AudioEngine.chop(); toast('Desechado'); }
+      else if (st.type === 'chop') {
+        if (!st.item && (chef.holding === 'tomate' || chef.holding === 'lechuga')) { st.item = chef.holding; st.progress = 0; chef.holding = null; AudioEngine.chop(); }
+        else if ((st.item === 'tomate_cortado' || st.item === 'lechuga_cortada') && !chef.holding) { chef.holding = st.item; st.item = null; st.progress = 0; AudioEngine.pickup(); }
+      } else if (st.type === 'stove') {
+        if (!st.item && chef.holding === 'carne') { st.item = 'carne'; st.progress = 0; st.burn = 0; chef.holding = null; AudioEngine.sizzle(); }
+        else if (st.item && !chef.holding) {
+          if (st.item === 'carne_quemada') { toast('¡Carne quemada! Tírala en Basura'); AudioEngine.burn(); }
+          else { chef.holding = st.item; st.item = null; st.progress = 0; st.burn = 0; AudioEngine.pickup(); }
+        }
+      } else if (st.type === 'prep') {
+        if (chef.holding && ['pan', 'tortilla', 'carne_cocida', 'lechuga_cortada', 'tomate_cortado'].includes(chef.holding)) {
+          if (!st.layers.includes(chef.holding)) { st.layers.push(chef.holding); chef.holding = null; AudioEngine.pickup(); }
+        } else if (!chef.holding && st.layers.length) {
+          const dish = Recipes.evaluateLayers(st.layers);
+          if (dish) { chef.holding = dish; st.layers = []; AudioEngine.serve(); toast('¡Plato armado! Llévalo a Entrega'); }
+          else { chef.holding = st.layers.pop(); AudioEngine.pickup(); }
+        }
+      } else if (st.type === 'serve' && chef.holding) {
+        const idx = game.tickets.findIndex(t => t.recipe.id === chef.holding);
+        if (idx >= 0) {
+          const t = game.tickets[idx];
+          game.tickets.splice(idx, 1);
+          const pts = Math.round(t.recipe.pts * game.diffCfg.mult * game.combo);
+          game.score += pts; game.combo = Math.min(6, game.combo + 1); chef.holding = null;
+          appState.profile.dishes += 1; appState.profile.xp += 35; appState.profile.coins += 25; appState.profile.streak += 1;
+          appState.profile.level = 1 + Math.floor(appState.profile.xp / 150);
+          CloudSync.saveProfile(appState.profile);
+          AudioEngine.serve(); toast(`¡${t.recipe.name} entregada! +${pts}`); renderTickets();
+        } else { AudioEngine.burn(); toast('Ese plato no coincide con una comanda'); }
+      }
+      updateHudHolding();
+    }
+
+    function updateHudHolding() {
+      const me = game.chefs.find(c => c.id === appState.profile.id);
+      document.getElementById('hud-holding').textContent = 'Manos: ' + (me && me.holding ? (Recipes.LABELS[me.holding] || me.holding) : 'Vacías');
+    }
+
+    function startMatch() {
+      const r = currentRoom() || { difficulty: 'Normal', players: [{ id: appState.profile.id, name: appState.profile.name, color: appState.profile.color, seed: appState.profile.seed, isBot: false }] };
+      game.diffCfg = Config.DIFF[r.difficulty] || Config.DIFF['Normal'];
+      game.timeLeft = game.diffCfg.time; game.score = 0; game.combo = 1; game.spawnTimer = 0;
+      game.tickets = []; game.particles = []; game.stations = WorldMap.createStations();
+      game.chefs = (r.players || []).slice(0, 8).map((p, i) => ({
+        id: p.id, name: p.name, color: p.color || '#f97316', seed: p.seed || (i + 1) * 11, isBot: !!p.isBot,
+        x: 840 + (i % 4) * 165, y: 520 + Math.floor(i / 4) * 180, r: 28, holding: null, emote: '', emoteT: 0, botT: 0.6 + i * 0.25
+      }));
+      appState.mode = 'playing';
+      showScreen('home');
+      document.getElementById('screen-home').classList.remove('active');
+      document.getElementById('hud').classList.add('active');
+      document.getElementById('touch-controls').classList.add('active');
+      document.getElementById('nav-exit-game').style.display = 'inline-flex';
+      spawnTicket(); spawnTicket(); updateHudHolding();
+    }
+
+    let lastTs = performance.now();
+    function loop(ts) {
+      const dt = Math.min(0.05, Math.max(0.001, (ts - lastTs) / 1000));
+      lastTs = ts;
+      update(dt);
+      render();
+      requestAnimationFrame(loop);
+    }
+
+    function update(dt) {
+      if (appState.mode !== 'playing') {
+        game.camera.x = 1200 + Math.cos(performance.now() * 0.00022) * 280;
+        game.camera.y = 800 + Math.sin(performance.now() * 0.00018) * 180;
+        return;
+      }
+      game.timeLeft = Math.max(0, game.timeLeft - dt);
+      document.getElementById('hud-time').textContent = `${String(Math.floor(game.timeLeft / 60)).padStart(2, '0')}:${String(Math.floor(game.timeLeft % 60)).padStart(2, '0')}`;
+      document.getElementById('hud-score').textContent = game.score;
+      document.getElementById('hud-combo').textContent = game.combo;
+      game.spawnTimer += dt;
+      if (game.spawnTimer >= 12) { game.spawnTimer = 0; spawnTicket(); }
+
+      for (const st of game.stations) {
+        if (st.type === 'stove' && st.item) {
+          if (st.item === 'carne') {
+            st.progress += dt / game.diffCfg.cookTime;
+            if (game.particles.length < 180) game.particles.push({ x: st.x + st.w / 2, y: st.y, vx: (Math.random() - 0.5) * 30, vy: -70, life: 0.6, color: 'rgba(255,255,255,0.6)' });
+            if (st.progress >= 1) { st.item = 'carne_cocida'; AudioEngine.serve(); }
+          } else if (st.item === 'carne_cocida') {
+            st.burn += dt / game.diffCfg.burnTime;
+            if (st.burn >= 1) { st.item = 'carne_quemada'; AudioEngine.burn(); }
+          }
+        }
+        if (st.type === 'chop' && st.item && (st.item === 'tomate' || st.item === 'lechuga')) {
+          st.progress += dt / (game.diffCfg.chopTime * 3.5);
+          if (st.progress >= 1) { st.item = st.item === 'tomate' ? 'tomate_cortado' : 'lechuga_cortada'; AudioEngine.chop(); }
+        }
+      }
+
+      for (const c of game.chefs) {
+        let vx = 0, vy = 0;
+        if (c.id === appState.profile.id) {
+          if (game.keys.has('KeyW') || game.keys.has('ArrowUp')) vy -= 1;
+          if (game.keys.has('KeyS') || game.keys.has('ArrowDown')) vy += 1;
+          if (game.keys.has('KeyA') || game.keys.has('ArrowLeft')) vx -= 1;
+          if (game.keys.has('KeyD') || game.keys.has('ArrowRight')) vx += 1;
+          if (Math.hypot(game.joy.x, game.joy.y) > 0.12) { vx = game.joy.x; vy = game.joy.y; }
+        } else if (c.isBot) {
+          c.botT -= dt;
+          if (c.botT <= 0) {
+            c.botT = 1.2 + Math.random() * 1.4;
+            const st = game.stations[Math.floor(Math.random() * game.stations.length)];
+            c.tx = st.x + st.w / 2; c.ty = st.y + st.h / 2;
+          }
+          if (c.tx != null) { const dx = c.tx - c.x, dy = c.ty - c.y, d = Math.hypot(dx, dy); if (d > 14) { vx = dx / d; vy = dy / d; } }
+        }
+        const m = Math.hypot(vx, vy); if (m > 1) { vx /= m; vy /= m; }
+        c.x = Math.min(Config.WORLD_W - 120, Math.max(120, c.x + vx * 340 * dt));
+        c.y = Math.min(Config.WORLD_H - 120, Math.max(120, c.y + vy * 340 * dt));
+        if (c.emoteT > 0) { c.emoteT -= dt; if (c.emoteT <= 0) c.emote = ''; }
+      }
+
+      const me = game.chefs.find(c => c.id === appState.profile.id);
+      if (me) { game.camera.x += (me.x - game.camera.x) * Math.min(1, dt * 7); game.camera.y += (me.y - game.camera.y) * Math.min(1, dt * 7); }
+      for (let i = game.particles.length - 1; i >= 0; i--) { const p = game.particles[i]; p.x += p.vx * dt; p.y += p.vy * dt; p.life -= dt; if (p.life <= 0) game.particles.splice(i, 1); }
+      if (game.timeLeft <= 0) { appState.mode = 'menu'; showScreen('lobby'); toast(`¡Turno listo! Puntaje: ${game.score}`); }
+    }
+
+    function render() {
+      const canvas = document.getElementById('kitchen-canvas');
+      const w = window.innerWidth, h = window.innerHeight;
+      if (canvas.width !== w || canvas.height !== h) { canvas.width = w; canvas.height = h; }
+      const ctx = canvas.getContext('2d');
+      ctx.fillStyle = '#120a06'; ctx.fillRect(0, 0, w, h);
+
+      ctx.save();
+      ctx.translate(w / 2, h / 2);
+      ctx.scale(appState.zoom, appState.zoom);
+      ctx.translate(-game.camera.x, -game.camera.y);
+
+      ctx.fillStyle = '#3b2216'; ctx.fillRect(0, 0, Config.WORLD_W, Config.WORLD_H);
+      ctx.fillStyle = 'rgba(254,243,199,0.05)';
+      for (let y = 0; y < Config.WORLD_H; y += 80) for (let x = 0; x < Config.WORLD_W; x += 80) if (((x / 80 + y / 80) & 1) === 0) ctx.fillRect(x, y, 77, 77);
+      ctx.strokeStyle = 'rgba(251,191,36,0.35)'; ctx.lineWidth = 6; ctx.strokeRect(20, 20, Config.WORLD_W - 40, Config.WORLD_H - 40);
+
+      for (const st of game.stations) {
+        ctx.fillStyle = st.color; ctx.beginPath(); ctx.roundRect(st.x, st.y, st.w, st.h, 16); ctx.fill();
+        ctx.strokeStyle = 'rgba(253,230,138,0.65)'; ctx.lineWidth = 2.5; ctx.stroke();
+        ctx.fillStyle = '#fff7ed'; ctx.font = 'bold 16px system-ui'; ctx.textAlign = 'center';
+        ctx.fillText(st.label, st.x + st.w / 2, st.y + 34);
+        if (st.item) { ctx.font = '13px system-ui'; ctx.fillStyle = '#fde68a'; ctx.fillText(Recipes.LABELS[st.item] || st.item, st.x + st.w / 2, st.y + 62); }
+        if (st.type === 'prep' && st.layers.length) { ctx.font = '12px system-ui'; ctx.fillStyle = '#93c5fd'; ctx.fillText('Capas: ' + st.layers.length, st.x + st.w / 2, st.y + 66); }
+        if (st.type === 'stove' && st.item) {
+          const p = st.item === 'carne' ? st.progress : st.burn;
+          ctx.fillStyle = 'rgba(0,0,0,0.55)'; ctx.fillRect(st.x + 20, st.y + st.h - 18, st.w - 40, 9);
+          ctx.fillStyle = st.item === 'carne' ? '#22c55e' : '#ef4444'; ctx.fillRect(st.x + 20, st.y + st.h - 18, (st.w - 40) * Math.min(1, p), 9);
+        }
+      }
+
+      for (const c of game.chefs) {
+        ctx.fillStyle = c.color; ctx.beginPath(); ctx.arc(c.x, c.y, c.r, 0, Math.PI * 2); ctx.fill();
+        ctx.lineWidth = c.id === appState.profile.id ? 4 : 2; ctx.strokeStyle = c.id === appState.profile.id ? '#fef08a' : '#fff'; ctx.stroke();
+        ctx.fillStyle = '#fff'; ctx.beginPath(); ctx.arc(c.x, c.y - 12, 13, 0, Math.PI * 2); ctx.fill();
+        if (c.emote) { ctx.font = '24px system-ui'; ctx.textAlign = 'center'; ctx.fillText(c.emote, c.x, c.y - 44); }
+        ctx.font = 'bold 13px system-ui'; ctx.fillStyle = '#fff'; ctx.textAlign = 'center'; ctx.fillText(c.name, c.x, c.y + c.r + 22);
+      }
+
+      for (const p of game.particles) { ctx.fillStyle = p.color; ctx.beginPath(); ctx.arc(p.x, p.y, 7, 0, Math.PI * 2); ctx.fill(); }
+      ctx.restore();
+
+      if (appState.mode === 'playing') {
+        const mw = 156, mh = 104, mx = 14, my = h - mh - 144;
+        ctx.fillStyle = 'rgba(15,9,5,0.84)'; ctx.fillRect(mx, my, mw, mh);
+        ctx.strokeStyle = 'rgba(251,191,36,0.5)'; ctx.strokeRect(mx, my, mw, mh);
+        for (const c of game.chefs) { ctx.fillStyle = c.color; ctx.fillRect(mx + (c.x / Config.WORLD_W) * mw - 2, my + (c.y / Config.WORLD_H) * mh - 2, 5, 5); }
+      }
+    }
+
+    // ---------------- 9. UI CONTROLLER & BINDINGS ----------------
+    document.getElementById('nav-home').onclick = () => { appState.mode = 'menu'; showScreen('home'); };
+    document.getElementById('nav-rooms').onclick = () => { appState.mode = 'menu'; showScreen('rooms'); };
+    document.getElementById('nav-profile').onclick = () => { appState.mode = 'menu'; showScreen('profile'); };
+    document.getElementById('nav-cloud').onclick = () => { appState.mode = 'menu'; showScreen('cloud'); };
+    document.getElementById('btn-go-rooms').onclick = () => showScreen('rooms');
+    document.getElementById('nav-sound').onclick = () => { document.getElementById('nav-sound').textContent = AudioEngine.toggle() ? '🔊 Audio' : '🔇 Mute'; };
+    document.getElementById('nav-exit-game').onclick = () => { appState.mode = 'menu'; showScreen('lobby'); };
+
+    const reroll = () => { appState.profile.seed = Math.floor(1 + Math.random() * 9999); CloudSync.saveProfile(appState.profile); syncProfileUI(); };
+    document.getElementById('home-regen-avatar').onclick = reroll;
+    document.getElementById('profile-regen-avatar').onclick = reroll;
+    document.getElementById('profile-copy-code').onclick = () => toast('Código: ' + appState.profile.code);
+
+    document.getElementById('btn-save-profile').onclick = () => {
+      appState.profile.name = document.getElementById('input-name').value.trim() || 'Damiel';
+      appState.profile.color = document.getElementById('input-color').value;
+      CloudSync.saveProfile(appState.profile); syncProfileUI(); renderFriends(); toast('Perfil guardado');
+    };
+
+    document.getElementById('input-friend-search').oninput = renderFriends;
+    document.getElementById('btn-add-friend').onclick = () => {
+      const q = document.getElementById('input-friend-search').value.trim();
+      if (!q) return;
+      appState.profile.friends.unshift({ id: 'f-' + Date.now(), code: 'CHEF-' + Math.floor(1000 + Math.random() * 9000), name: q, color: '#f59e0b', seed: Math.floor(1 + Math.random() * 500), online: true });
+      CloudSync.saveProfile(appState.profile); renderFriends(); toast(`${q} agregado`);
+    };
+
+    document.getElementById('btn-create-room').onclick = () => {
+      const room = {
+        id: 'SALON-' + Math.random().toString(36).slice(2, 6).toUpperCase(),
+        name: document.getElementById('room-name').value.trim() || `Gran Salón de ${appState.profile.name}`,
+        difficulty: document.getElementById('room-diff').value,
+        maxPlayers: Math.min(8, Math.max(2, Number(document.getElementById('room-max').value) || 8)),
+        mix: document.getElementById('room-mix').value,
+        status: 'waiting',
+        players: [{ id: appState.profile.id, name: appState.profile.name, color: appState.profile.color, seed: appState.profile.seed, ready: true, isBot: false }],
+        chat: [{ author: 'Sistema', text: 'Sala creada. ¡Comparte el enlace con tus amigos!' }]
+      };
+      appState.rooms.unshift(room);
+      appState.currentRoomId = room.id;
+      CloudSync.pushRoom(room);
+      const url = `${location.origin}${location.pathname}?room=${room.id}`;
+      try { navigator.clipboard?.writeText(url); } catch (_) {}
+      toast('Sala creada y enlace copiado');
+      showScreen('lobby');
+    };
+
+    document.getElementById('btn-copy-link').onclick = () => {
+      const r = currentRoom();
+      if (!r) return;
+      const url = `${location.origin}${location.pathname}?room=${r.id}`;
+      try { navigator.clipboard?.writeText(url); } catch (_) {}
+      toast('Enlace copiado: ' + url);
+    };
+
+    document.getElementById('btn-toggle-ready').onclick = () => {
+      const r = currentRoom();
+      if (!r) return;
+      const me = (r.players || []).find(p => p.id === appState.profile.id);
+      if (me) { me.ready = !me.ready; CloudSync.pushRoom(r); renderLobby(); }
+    };
+
+    document.getElementById('btn-send-chat').onclick = () => {
+      const r = currentRoom();
+      const inp = document.getElementById('input-chat');
+      const txt = inp.value.trim();
+      if (!r || !txt) return;
+      r.chat = r.chat || [];
+      r.chat.push({ author: appState.profile.name, text: txt });
+      inp.value = '';
+      CloudSync.pushRoom(r); renderLobby();
+    };
+
+    document.getElementById('btn-fill-bots').onclick = fillRoomWithBots;
+    document.getElementById('btn-start-match').onclick = startMatch;
+    document.getElementById('btn-leave-lobby').onclick = () => { appState.currentRoomId = null; showScreen('rooms'); };
+    document.getElementById('btn-quick-play').onclick = () => {
+      const r = { id: 'RAPIDA-8P', name: 'Gran Salón Rápido', difficulty: 'Normal', maxPlayers: 8, mix: 'all', players: [{ id: appState.profile.id, name: appState.profile.name, color: appState.profile.color, seed: appState.profile.seed, ready: true, isBot: false }], chat: [] };
+      appState.rooms.unshift(r); appState.currentRoomId = r.id; fillRoomWithBots(); startMatch();
+    };
+
+    document.getElementById('btn-zoom').onclick = () => { appState.zoom = appState.zoom === 1 ? 0.72 : 1; };
+    document.getElementById('btn-emote').onclick = () => {
+      const me = game.chefs.find(c => c.id === appState.profile.id);
+      if (me) { const em = ['🔥', '👨‍🍳', '⚡', '🍔']; me.emote = em[Math.floor(Math.random() * em.length)]; me.emoteT = 2.2; }
+    };
+
+    document.getElementById('btn-save-firebase').onclick = async () => {
+      const raw = document.getElementById('firebase-config-input').value.trim();
+      try { localStorage.setItem(Config.STORAGE_FB, raw); } catch (_) {}
+      await CloudSync.connectFirebase(raw, (remote) => { appState.rooms = remote; renderRooms(); renderLobby(); }, (msg) => {
+        document.getElementById('cloud-diag').textContent = msg;
+        document.getElementById('net-badge').textContent = CloudSync.mode === 'firebase' ? '☁️ Firebase Live' : '⚡ Local/Sync';
+      });
+    };
+    document.getElementById('btn-clear-firebase').onclick = () => {
+      try { localStorage.removeItem(Config.STORAGE_FB); } catch (_) {}
+      document.getElementById('firebase-config-input').value = '';
+      CloudSync.connectFirebase('', () => {}, (msg) => { document.getElementById('cloud-diag').textContent = msg; document.getElementById('net-badge').textContent = '⚡ Local/Sync'; });
+    };
+
+    window.addEventListener('keydown', (e) => {
+      if (appState.mode !== 'playing') return;
+      game.keys.add(e.code);
+      const me = game.chefs.find(c => c.id === appState.profile.id);
+      if (!me) return;
+      if (e.code === 'KeyE' || e.code === 'Space') { e.preventDefault(); chefAction(me, 'act'); }
+      if (e.code === 'KeyC') { e.preventDefault(); chefAction(me, 'chop'); }
+      if (e.code === 'KeyF') { e.preventDefault(); chefAction(me, 'serve'); }
+      if (e.code === 'KeyQ') { e.preventDefault(); me.holding = null; updateHudHolding(); }
+    });
+    window.addEventListener('keyup', (e) => game.keys.delete(e.code));
+
+    document.getElementById('btn-touch-act').onclick = () => { const me = game.chefs.find(c => c.id === appState.profile.id); if (me) chefAction(me, 'act'); };
+    document.getElementById('btn-touch-chop').onclick = () => { const me = game.chefs.find(c => c.id === appState.profile.id); if (me) chefAction(me, 'chop'); };
+    document.getElementById('btn-touch-serve').onclick = () => { const me = game.chefs.find(c => c.id === appState.profile.id); if (me) chefAction(me, 'serve'); };
+    document.getElementById('btn-touch-drop').onclick = () => { const me = game.chefs.find(c => c.id === appState.profile.id); if (me) { me.holding = null; updateHudHolding(); } };
+
+    const joyBase = document.getElementById('joy-base'), joyKnob = document.getElementById('joy-knob');
+    let joyActive = false;
+    function moveJoy(cx, cy) {
+      const r = joyBase.getBoundingClientRect();
+      let dx = cx - (r.left + r.width / 2), dy = cy - (r.top + r.height / 2);
+      const max = 34, d = Math.hypot(dx, dy);
+      if (d > max) { dx = (dx / d) * max; dy = (dy / d) * max; }
+      joyKnob.style.transform = `translate(calc(-50% + ${dx}px), calc(-50% + ${dy}px))`;
+      game.joy.x = dx / max; game.joy.y = dy / max;
+    }
+    function resetJoy() { joyActive = false; joyKnob.style.transform = 'translate(-50%, -50%)'; game.joy.x = 0; game.joy.y = 0; }
+    joyBase.addEventListener('pointerdown', e => { joyActive = true; joyBase.setPointerCapture(e.pointerId); moveJoy(e.clientX, e.clientY); });
+    joyBase.addEventListener('pointermove', e => { if (joyActive) moveJoy(e.clientX, e.clientY); });
+    joyBase.addEventListener('pointerup', resetJoy);
+    joyBase.addEventListener('pointercancel', resetJoy);
+
+    if (CloudSync.channel) {
+      CloudSync.channel.onmessage = (ev) => {
+        if (ev.data && ev.data.type === 'rooms' && Array.isArray(ev.data.rooms)) { appState.rooms = ev.data.rooms; renderRooms(); renderLobby(); }
+      };
+    }
+
+    syncProfileUI();
+    renderRooms();
+    const savedFb = localStorage.getItem(Config.STORAGE_FB) || '';
+    if (savedFb) {
+      document.getElementById('firebase-config-input').value = savedFb;
+      CloudSync.connectFirebase(savedFb, (remote) => { appState.rooms = remote; renderRooms(); renderLobby(); }, (msg) => {
+        document.getElementById('cloud-diag').textContent = msg;
+        document.getElementById('net-badge').textContent = CloudSync.mode === 'firebase' ? '☁️ Firebase Live' : '⚡ Local/Sync';
+      });
+    }
+    const paramRoom = new URLSearchParams(location.search).get('room');
+    if (paramRoom) joinRoom(paramRoom);
+    requestAnimationFrame(loop);
+  </script>
+</body>
+</html>

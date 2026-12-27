@@ -1,0 +1,1778 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Pac-Man 3D - 2 Jugadores (Primera Persona)</title>
+    <!-- Three.js r128 clásico desde CDN (espacio de nombres global THREE, sin ES modules) -->
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+    <style>
+        @import url('https://fonts.googleapis.com/css2?family=Press+Start+2P&display=swap');
+
+        :root {
+            --bg-color: #000000;
+            --neon-blue: #1e40ff;
+            --neon-blue-glow: #3b82f6;
+            --p1-yellow: #ffe600;
+            --p2-cyan: #00f0ff;
+            --red-power: #ff2a2a;
+            --text-color: #f8fafc;
+        }
+
+        * {
+            box-sizing: border-box;
+            user-select: none;
+            -webkit-user-select: none;
+        }
+
+        body {
+            margin: 0;
+            padding: 0;
+            background-color: var(--bg-color);
+            color: var(--text-color);
+            font-family: 'Press Start 2P', monospace, sans-serif;
+            width: 100vw;
+            height: 100vh;
+            overflow: hidden;
+            position: relative;
+        }
+
+        /* Canvas WebGL principal a pantalla completa */
+        #gameCanvas {
+            display: block;
+            width: 100vw;
+            height: 100vh;
+            position: absolute;
+            top: 0;
+            left: 0;
+            z-index: 1;
+        }
+
+        /* Línea divisoria neón central */
+        .split-divider {
+            position: fixed;
+            top: 0;
+            left: 50%;
+            transform: translateX(-50%);
+            width: 4px;
+            height: 100vh;
+            background: linear-gradient(180deg, #00f0ff 0%, #3b82f6 50%, #ffe600 100%);
+            box-shadow: 0 0 14px rgba(59, 130, 246, 0.85);
+            z-index: 5;
+            pointer-events: none;
+        }
+
+        /* Viñeta roja para cuando un jugador tiene el Superpoder Rojo (X-Ray + Velocidad) */
+        .xray-vignette {
+            position: fixed;
+            top: 0;
+            width: 50vw;
+            height: 100vh;
+            pointer-events: none;
+            z-index: 6;
+            opacity: 0;
+            transition: opacity 0.25s ease;
+            box-shadow: inset 0 0 90px rgba(255, 30, 30, 0.85), inset 0 0 28px rgba(255, 80, 80, 0.7);
+        }
+        #xray-p1 { left: 0; }
+        #xray-p2 { right: 0; }
+        .xray-vignette.active { opacity: 1; }
+
+        /* Destello de daño por jugador */
+        .damage-flash {
+            position: fixed;
+            top: 0;
+            width: 50vw;
+            height: 100vh;
+            background: rgba(239, 68, 68, 0.48);
+            pointer-events: none;
+            z-index: 8;
+            opacity: 0;
+            transition: opacity 0.2s ease-out;
+        }
+        #flash-p1 { left: 0; }
+        #flash-p2 { right: 0; }
+        .damage-flash.active { opacity: 1; }
+
+        /* HUD de cada jugador */
+        .hud-panel {
+            position: fixed;
+            top: 10px;
+            z-index: 10;
+            background: rgba(5, 10, 25, 0.8);
+            border: 2px solid rgba(255, 255, 255, 0.25);
+            border-radius: 10px;
+            padding: 8px 12px;
+            display: flex;
+            flex-direction: column;
+            gap: 5px;
+            min-width: 175px;
+            pointer-events: none;
+        }
+
+        .hud-p1 {
+            left: 12px;
+            border-color: rgba(255, 230, 0, 0.8);
+            box-shadow: 0 0 14px rgba(255, 230, 0, 0.22);
+        }
+
+        .hud-p2 {
+            right: 12px;
+            border-color: rgba(0, 240, 255, 0.8);
+            box-shadow: 0 0 14px rgba(0, 240, 255, 0.22);
+            text-align: right;
+            align-items: flex-end;
+        }
+
+        .hud-title {
+            font-size: 10px;
+            letter-spacing: 0.5px;
+        }
+
+        .p1-text { color: var(--p1-yellow); text-shadow: 0 0 8px rgba(255, 230, 0, 0.65); }
+        .p2-text { color: var(--p2-cyan); text-shadow: 0 0 8px rgba(0, 240, 255, 0.65); }
+
+        .hud-score {
+            font-size: 16px;
+            color: #ffffff;
+        }
+
+        .hud-sub {
+            font-size: 7px;
+            color: #94a3b8;
+        }
+
+        .lives-row {
+            display: flex;
+            align-items: center;
+            gap: 5px;
+            min-height: 18px;
+        }
+
+        .mini-icon {
+            width: 17px;
+            height: 17px;
+            display: inline-block;
+        }
+
+        .eliminated-tag {
+            font-size: 8px;
+            color: #ef4444;
+            animation: blink 0.9s infinite;
+        }
+
+        .super-badge {
+            font-size: 7px;
+            color: #ffffff;
+            background: rgba(220, 38, 38, 0.92);
+            border: 1px solid #fca5a5;
+            border-radius: 5px;
+            padding: 3px 6px;
+            margin-top: 2px;
+            display: none;
+            animation: blink 0.5s infinite;
+        }
+        .super-badge.active { display: inline-block; }
+
+        @keyframes blink {
+            0%, 49% { opacity: 1; }
+            50%, 100% { opacity: 0.25; }
+        }
+
+        /* Minimapa superior central + controles */
+        .top-center-hub {
+            position: fixed;
+            top: 8px;
+            left: 50%;
+            transform: translateX(-50%);
+            z-index: 12;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            gap: 5px;
+        }
+
+        .minimap-frame {
+            background: rgba(2, 6, 20, 0.92);
+            border: 2px solid var(--neon-blue-glow);
+            border-radius: 10px;
+            padding: 4px;
+            box-shadow: 0 0 16px rgba(30, 64, 255, 0.6);
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            gap: 3px;
+        }
+
+        #minimapCanvas {
+            display: block;
+            border-radius: 5px;
+            background: #000000;
+            image-rendering: pixelated;
+        }
+
+        .level-badge {
+            font-size: 7px;
+            color: #e2e8f0;
+            letter-spacing: 0.5px;
+        }
+
+        .hub-buttons {
+            display: flex;
+            gap: 6px;
+        }
+
+        .btn {
+            font-family: 'Press Start 2P', monospace;
+            font-size: 8px;
+            padding: 6px 9px;
+            border-radius: 6px;
+            border: 2px solid transparent;
+            cursor: pointer;
+            text-transform: uppercase;
+            transition: transform 0.1s, filter 0.15s;
+        }
+
+        .btn:active {
+            transform: translateY(2px);
+        }
+
+        .btn-primary {
+            background: linear-gradient(180deg, #ffe600 0%, #eab308 100%);
+            color: #0f172a;
+            border-color: #fef08a;
+            box-shadow: 0 4px 0 #a16207, 0 0 16px rgba(255, 230, 0, 0.5);
+            font-size: 12px;
+            padding: 13px 24px;
+        }
+
+        .btn-secondary {
+            background: rgba(15, 23, 42, 0.92);
+            color: #e2e8f0;
+            border-color: #3b82f6;
+            box-shadow: 0 2px 0 #1e3a8a;
+        }
+
+        .btn-secondary:hover {
+            filter: brightness(1.2);
+        }
+
+        /* Banner inferior de modo poder azul (comer fantasmas) */
+        .power-banner {
+            position: fixed;
+            bottom: 42px;
+            left: 50%;
+            transform: translateX(-50%);
+            z-index: 12;
+            font-size: 9px;
+            color: #93c5fd;
+            background: rgba(2, 6, 23, 0.9);
+            border: 2px solid #3b82f6;
+            border-radius: 8px;
+            padding: 6px 14px;
+            box-shadow: 0 0 14px rgba(59, 130, 246, 0.7);
+            display: none;
+            pointer-events: none;
+            animation: blink 0.6s infinite;
+        }
+
+        /* Guías compactas de teclas en la parte inferior */
+        .controls-hint {
+            position: fixed;
+            bottom: 8px;
+            z-index: 10;
+            font-size: 7px;
+            color: rgba(226, 232, 240, 0.88);
+            background: rgba(5, 10, 25, 0.72);
+            border: 1px solid rgba(255, 255, 255, 0.2);
+            border-radius: 7px;
+            padding: 5px 9px;
+            pointer-events: none;
+        }
+
+        .hint-p1 { left: 12px; border-color: rgba(255, 230, 0, 0.45); }
+        .hint-p2 { right: 12px; border-color: rgba(0, 240, 255, 0.45); }
+
+        .key-cap {
+            display: inline-block;
+            background: #1e293b;
+            border: 1px solid #64748b;
+            border-bottom-width: 2px;
+            border-radius: 4px;
+            padding: 2px 4px;
+            font-size: 7px;
+            color: #fff;
+            margin: 0 1px;
+        }
+
+        /* Overlays de Inicio y Fin de Juego */
+        .overlay {
+            position: fixed;
+            inset: 0;
+            z-index: 30;
+            background: rgba(0, 0, 0, 0.9);
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            justify-content: center;
+            text-align: center;
+            padding: 18px;
+        }
+
+        .overlay.hidden {
+            display: none;
+        }
+
+        .overlay h1 {
+            font-size: clamp(22px, 4vw, 34px);
+            color: var(--p1-yellow);
+            text-shadow: 0 0 18px rgba(255, 230, 0, 0.75), 3px 3px 0 #b45309;
+            margin: 0 0 10px 0;
+            line-height: 1.3;
+        }
+
+        .overlay h2 {
+            font-size: clamp(9px, 1.8vw, 12px);
+            color: var(--p2-cyan);
+            margin: 0 0 16px 0;
+            text-shadow: 0 0 10px rgba(0, 240, 255, 0.65);
+        }
+
+        .instructions-grid {
+            display: grid;
+            grid-template-columns: 1fr 1fr;
+            gap: 14px;
+            max-width: 580px;
+            width: 100%;
+            margin-bottom: 14px;
+        }
+
+        .inst-card {
+            background: rgba(15, 23, 42, 0.92);
+            border: 2px solid rgba(255, 255, 255, 0.15);
+            border-radius: 10px;
+            padding: 12px 10px;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            gap: 7px;
+        }
+
+        .inst-card.p1 { border-color: rgba(255, 230, 0, 0.7); }
+        .inst-card.p2 { border-color: rgba(0, 240, 255, 0.7); }
+
+        .inst-card p {
+            font-size: 7.5px;
+            line-height: 1.75;
+            margin: 0;
+            color: #cbd5e1;
+        }
+
+        .power-info {
+            font-size: 7.5px;
+            color: #e2e8f0;
+            background: rgba(127, 29, 29, 0.45);
+            border: 1px solid #ef4444;
+            border-radius: 8px;
+            padding: 9px 14px;
+            max-width: 580px;
+            line-height: 1.75;
+            margin-bottom: 18px;
+        }
+
+        .final-scores {
+            display: flex;
+            gap: 18px;
+            justify-content: center;
+            flex-wrap: wrap;
+            margin: 14px 0 22px 0;
+        }
+
+        .final-card {
+            background: rgba(15, 23, 42, 0.95);
+            border: 2px solid #334155;
+            border-radius: 12px;
+            padding: 14px 20px;
+            min-width: 165px;
+        }
+
+        .final-card.winner {
+            border-color: var(--p1-yellow);
+            box-shadow: 0 0 20px rgba(255, 230, 0, 0.45);
+            transform: scale(1.05);
+        }
+
+        .winner-banner {
+            font-size: clamp(12px, 2.5vw, 17px);
+            color: #4ade80;
+            margin-bottom: 8px;
+            text-shadow: 0 0 12px rgba(74, 222, 128, 0.6);
+            line-height: 1.4;
+        }
+    </style>
+</head>
+<body>
+
+    <!-- Canvas 3D único dividido en dos mitades -->
+    <canvas id="gameCanvas"></canvas>
+
+    <!-- Viñetas de Superpoder Rojo (X-Ray + Velocidad) -->
+    <div id="xray-p1" class="xray-vignette"></div>
+    <div id="xray-p2" class="xray-vignette"></div>
+
+    <!-- Destellos de daño por jugador -->
+    <div id="flash-p1" class="damage-flash"></div>
+    <div id="flash-p2" class="damage-flash"></div>
+
+    <!-- Divisor central neón -->
+    <div class="split-divider"></div>
+
+    <!-- HUD Jugador 1 (Izquierda) -->
+    <div class="hud-panel hud-p1">
+        <div class="hud-title p1-text">J1 • AMARILLO</div>
+        <div class="hud-score" id="score-p1">0</div>
+        <div class="hud-sub">VIDAS</div>
+        <div class="lives-row" id="lives-p1"></div>
+        <div class="super-badge" id="super-p1">X-RAY + VEL <span id="super-t1">10.0</span>s</div>
+    </div>
+
+    <!-- HUD Jugador 2 (Derecha) -->
+    <div class="hud-panel hud-p2">
+        <div class="hud-title p2-text">J2 • CIAN</div>
+        <div class="hud-score" id="score-p2">0</div>
+        <div class="hud-sub">VIDAS</div>
+        <div class="lives-row" id="lives-p2"></div>
+        <div class="super-badge" id="super-p2">X-RAY + VEL <span id="super-t2">10.0</span>s</div>
+    </div>
+
+    <!-- Minimapa central superior (23x25) + Nivel + Botones -->
+    <div class="top-center-hub">
+        <div class="minimap-frame">
+            <canvas id="minimapCanvas" width="138" height="150"></canvas>
+            <div class="level-badge">NV <span id="level-display">1</span> • PTS <span id="pellets-display">0</span></div>
+        </div>
+        <div class="hub-buttons">
+            <button class="btn btn-secondary" id="restartBtn">REINICIAR</button>
+            <button class="btn btn-secondary" id="muteBtn">SONIDO: ON</button>
+        </div>
+    </div>
+
+    <!-- Banner de poder azul (fantasmas vulnerables) -->
+    <div class="power-banner" id="powerBanner">¡MODO PODER! <span id="powerTimerText">8.0</span>s</div>
+
+    <!-- Guías de controles inferiores -->
+    <div class="controls-hint hint-p1">
+        <span class="key-cap">W</span> Adelante
+        <span class="key-cap">S</span> Atrás
+        <span class="key-cap">A</span>/<span class="key-cap">D</span> Girar
+    </div>
+    <div class="controls-hint hint-p2">
+        <span class="key-cap">↑</span> Adelante
+        <span class="key-cap">↓</span> Atrás
+        <span class="key-cap">←</span>/<span class="key-cap">→</span> Girar
+    </div>
+
+    <!-- Pantalla de Inicio -->
+    <div class="overlay" id="startOverlay">
+        <h1>PAC-MAN 3D</h1>
+        <h2>2 JUGADORES • PANTALLA DIVIDIDA • LABERINTO GIGANTE 23×25</h2>
+        <div class="instructions-grid">
+            <div class="inst-card p1">
+                <div class="p1-text" style="font-size: 9px;">JUGADOR 1 (IZQ)</div>
+                <p>
+                    <span class="key-cap">W</span> Avanzar<br>
+                    <span class="key-cap">S</span> Atrás<br>
+                    <span class="key-cap">A</span> / <span class="key-cap">D</span> Girar cámara
+                </p>
+                <p>3 Vidas • Luz Amarilla</p>
+            </div>
+            <div class="inst-card p2">
+                <div class="p2-text" style="font-size: 9px;">JUGADOR 2 (DER)</div>
+                <p>
+                    <span class="key-cap">↑</span> Avanzar<br>
+                    <span class="key-cap">↓</span> Atrás<br>
+                    <span class="key-cap">←</span> / <span class="key-cap">→</span> Girar cámara
+                </p>
+                <p>3 Vidas • Luz Cian</p>
+            </div>
+        </div>
+        <div class="power-info">
+            <strong style="color: #ff6b6b;">★ SUPERPODER ROJO:</strong> Aparece aleatoriamente cada 10s en el laberinto. Quien lo recoja obtiene <strong style="color: #ffe600;">10 segundos</strong> de <strong style="color: #4ade80;">SÚPER VELOCIDAD (1.75×)</strong> y <strong style="color: #60a5fa;">VISIÓN X-RAY</strong> para ver a los fantasmas a través de las paredes.
+        </div>
+        <button class="btn btn-primary" id="startBtn">JUGAR</button>
+    </div>
+
+    <!-- Pantalla de Fin de Juego -->
+    <div class="overlay hidden" id="gameOverOverlay">
+        <h1 id="gameOverTitle" style="color: #ef4444; text-shadow: 0 0 18px rgba(239, 68, 68, 0.7);">FIN DEL JUEGO</h1>
+        <div class="winner-banner" id="winnerBanner">¡EMPATE!</div>
+        <div class="final-scores">
+            <div class="final-card" id="finalCardP1">
+                <div class="p1-text" style="font-size: 9px; margin-bottom: 8px;">JUGADOR 1</div>
+                <div class="hud-score" id="finalScoreP1">0</div>
+            </div>
+            <div class="final-card" id="finalCardP2">
+                <div class="p2-text" style="font-size: 9px; margin-bottom: 8px;">JUGADOR 2</div>
+                <div class="hud-score" id="finalScoreP2">0</div>
+            </div>
+        </div>
+        <button class="btn btn-primary" id="playAgainBtn">JUGAR DE NUEVO</button>
+    </div>
+
+<script>
+(() => {
+    "use strict";
+
+    // =========================================================================
+    // AUDIO RETRO SINTETIZADO (Web Audio API con manejo seguro de errores)
+    // =========================================================================
+    class RetroAudio {
+        constructor() {
+            this.ctx = null;
+            this.muted = false;
+            this.wakaToggle = false;
+        }
+
+        init() {
+            try {
+                if (!this.ctx) {
+                    const AudioCtx = window.AudioContext || window.webkitAudioContext;
+                    if (AudioCtx) {
+                        this.ctx = new AudioCtx();
+                    }
+                }
+                if (this.ctx && this.ctx.state === "suspended") {
+                    this.ctx.resume().catch(() => {});
+                }
+            } catch (e) {
+                // Ignorar si el navegador bloquea Web Audio
+            }
+        }
+
+        toggleMute() {
+            this.muted = !this.muted;
+            return this.muted;
+        }
+
+        playTone(freqStart, freqEnd, duration, type, volume, delay) {
+            if (this.muted || !this.ctx) return;
+            try {
+                const now = this.ctx.currentTime + (delay || 0);
+                const osc = this.ctx.createOscillator();
+                const gain = this.ctx.createGain();
+                osc.type = type || "square";
+                osc.frequency.setValueAtTime(freqStart, now);
+                if (freqEnd !== freqStart) {
+                    osc.frequency.exponentialRampToValueAtTime(Math.max(25, freqEnd), now + duration);
+                }
+                gain.gain.setValueAtTime(volume || 0.05, now);
+                gain.gain.exponentialRampToValueAtTime(0.001, now + duration);
+                osc.connect(gain);
+                gain.connect(this.ctx.destination);
+                osc.start(now);
+                osc.stop(now + duration);
+            } catch (e) {}
+        }
+
+        playWaka() {
+            this.wakaToggle = !this.wakaToggle;
+            if (this.wakaToggle) {
+                this.playTone(260, 430, 0.07, "triangle", 0.055, 0);
+            } else {
+                this.playTone(400, 220, 0.07, "triangle", 0.055, 0);
+            }
+        }
+
+        playPowerPellet() {
+            this.playTone(220, 660, 0.14, "sine", 0.08, 0);
+            this.playTone(660, 330, 0.14, "sine", 0.08, 0.11);
+            this.playTone(330, 880, 0.18, "sine", 0.08, 0.22);
+        }
+
+        playRedSuperpower() {
+            this.playTone(300, 900, 0.15, "sawtooth", 0.07, 0);
+            this.playTone(450, 1200, 0.22, "square", 0.06, 0.12);
+        }
+
+        playEatGhost() {
+            this.playTone(320, 960, 0.12, "square", 0.07, 0);
+            this.playTone(540, 1280, 0.16, "sawtooth", 0.06, 0.08);
+        }
+
+        playDeath() {
+            const notes = [480, 420, 360, 300, 240, 180, 130];
+            for (let i = 0; i < notes.length; i++) {
+                this.playTone(notes[i], notes[i] - 30, 0.085, "sawtooth", 0.06, i * 0.07);
+            }
+        }
+
+        playWin() {
+            const notes = [392, 523, 659, 784, 659, 1046];
+            for (let i = 0; i < notes.length; i++) {
+                this.playTone(notes[i], notes[i], 0.13, "square", 0.06, i * 0.09);
+            }
+        }
+
+        playStart() {
+            const notes = [262, 330, 392, 523, 392, 523];
+            for (let i = 0; i < notes.length; i++) {
+                this.playTone(notes[i], notes[i], 0.08, "square", 0.05, i * 0.075);
+            }
+        }
+    }
+
+    const audio = new RetroAudio();
+
+    // =========================================================================
+    // LABERINTO GIGANTE 23x25 (Pasillos anchos de 6x6 unidades, altura 5.5)
+    // 1 = pared, 2 = punto pequeño, 3 = píldora de poder, 0 = vacío, 4 = casa fantasmas
+    // =========================================================================
+    const RAW_MAP = [
+        "11111111111111111111111", // 0
+        "13222222222122222222231", // 1
+        "12111211112121111211121", // 2
+        "12111211112121111211121", // 3
+        "12222222222222222222221", // 4
+        "12111212111111121211121", // 5
+        "12222212222122221222221", // 6
+        "11111211110101111211111", // 7
+        "12222210000000001222221", // 8
+        "12111210111011101211121", // 9
+        "12100220144444102200121", // 10
+        "12101110144444101110121", // 11
+        "12202220111111102220221", // 12
+        "12111210000000001211121", // 13
+        "12222210111111101222221", // 14
+        "11111210000100001211111", // 15
+        "12222222222122222222221", // 16
+        "12111211112121111211121", // 17
+        "12221222222022222212221", // 18
+        "11121212111111121212111", // 19
+        "12222212222122221222221", // 20
+        "12111111112121111111121", // 21
+        "12222222222222222222221", // 22
+        "13222222222022222222231", // 23
+        "11111111111111111111111"  // 24
+    ];
+
+    const ROWS = RAW_MAP.length;    // 25
+    const COLS = RAW_MAP[0].length; // 23
+    const CELL = 6.0;
+    const WALL_HEIGHT = 5.5;
+    const PLAYER_RADIUS = 1.1;
+
+    const WORLD_W = COLS * CELL;
+    const WORLD_H = ROWS * CELL;
+
+    // Lista de celdas transitables abiertas para aparición aleatoria del Superpoder Rojo
+    const OPEN_CELLS = [];
+    for (let r = 0; r < ROWS; r++) {
+        for (let c = 0; c < COLS; c++) {
+            const ch = RAW_MAP[r][c];
+            if (ch === "2" || ch === "0") {
+                OPEN_CELLS.push({ col: c, row: r });
+            }
+        }
+    }
+
+    function gridToWorld(col, row) {
+        return {
+            x: (col + 0.5) * CELL - WORLD_W / 2,
+            z: (row + 0.5) * CELL - WORLD_H / 2
+        };
+    }
+
+    function worldToGrid(x, z) {
+        return {
+            col: Math.floor((x + WORLD_W / 2) / CELL),
+            row: Math.floor((z + WORLD_H / 2) / CELL)
+        };
+    }
+
+    function isWallCell(col, row) {
+        if (row < 0 || row >= ROWS || col < 0 || col >= COLS) return true;
+        return RAW_MAP[row][col] === "1";
+    }
+
+    // =========================================================================
+    // REFERENCIAS DEL DOM
+    // =========================================================================
+    const canvas = document.getElementById("gameCanvas");
+    const minimapCanvas = document.getElementById("minimapCanvas");
+    const mCtx = minimapCanvas.getContext("2d");
+
+    const scoreP1El = document.getElementById("score-p1");
+    const scoreP2El = document.getElementById("score-p2");
+    const livesP1El = document.getElementById("lives-p1");
+    const livesP2El = document.getElementById("lives-p2");
+    const superP1El = document.getElementById("super-p1");
+    const superP2El = document.getElementById("super-p2");
+    const superT1El = document.getElementById("super-t1");
+    const superT2El = document.getElementById("super-t2");
+    const xrayP1El = document.getElementById("xray-p1");
+    const xrayP2El = document.getElementById("xray-p2");
+    const flashP1El = document.getElementById("flash-p1");
+    const flashP2El = document.getElementById("flash-p2");
+
+    const levelDisplayEl = document.getElementById("level-display");
+    const pelletsDisplayEl = document.getElementById("pellets-display");
+    const powerBannerEl = document.getElementById("powerBanner");
+    const powerTimerTextEl = document.getElementById("powerTimerText");
+
+    const startOverlay = document.getElementById("startOverlay");
+    const gameOverOverlay = document.getElementById("gameOverOverlay");
+    const gameOverTitle = document.getElementById("gameOverTitle");
+    const winnerBanner = document.getElementById("winnerBanner");
+    const finalScoreP1El = document.getElementById("finalScoreP1");
+    const finalScoreP2El = document.getElementById("finalScoreP2");
+    const finalCardP1 = document.getElementById("finalCardP1");
+    const finalCardP2 = document.getElementById("finalCardP2");
+    const muteBtn = document.getElementById("muteBtn");
+
+    // =========================================================================
+    // INICIALIZACIÓN DE THREE.JS (Optimizado para 60fps sin lag)
+    // =========================================================================
+    const renderer = new THREE.WebGLRenderer({
+        canvas: canvas,
+        antialias: false,
+        powerPreference: "high-performance"
+    });
+    renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 1.5));
+    renderer.setSize(window.innerWidth, window.innerHeight);
+    renderer.setScissorTest(true);
+
+    const scene = new THREE.Scene();
+    scene.background = new THREE.Color(0x000000);
+    // Niebla densa para oscuridad atmosférica
+    scene.fog = new THREE.FogExp2(0x000000, 0.046);
+
+    const ambientLight = new THREE.AmbientLight(0x0a1026, 0.3);
+    scene.add(ambientLight);
+
+    const cameraP1 = new THREE.PerspectiveCamera(72, (window.innerWidth / 2) / window.innerHeight, 0.2, 68);
+    const cameraP2 = new THREE.PerspectiveCamera(72, (window.innerWidth / 2) / window.innerHeight, 0.2, 68);
+
+    window.addEventListener("resize", () => {
+        const w = window.innerWidth;
+        const h = window.innerHeight;
+        renderer.setSize(w, h);
+        const halfAspect = (w / 2) / h;
+        cameraP1.aspect = halfAspect;
+        cameraP1.updateProjectionMatrix();
+        cameraP2.aspect = halfAspect;
+        cameraP2.updateProjectionMatrix();
+    });
+
+    // =========================================================================
+    // TEXTURAS PROCEDURALES NEÓN (Pre-generadas una sola vez)
+    // =========================================================================
+    function createWallTexture() {
+        const tc = document.createElement("canvas");
+        tc.width = 128;
+        tc.height = 128;
+        const t = tc.getContext("2d");
+
+        t.fillStyle = "#04081c";
+        t.fillRect(0, 0, 128, 128);
+
+        t.strokeStyle = "#0c1c5c";
+        t.lineWidth = 2;
+        for (let i = 0; i <= 128; i += 32) {
+            t.beginPath(); t.moveTo(i, 0); t.lineTo(i, 128); t.stroke();
+            t.beginPath(); t.moveTo(0, i); t.lineTo(128, i); t.stroke();
+        }
+
+        t.strokeStyle = "#2563eb";
+        t.lineWidth = 6;
+        t.strokeRect(5, 5, 118, 118);
+
+        t.strokeStyle = "#60a5fa";
+        t.lineWidth = 2;
+        t.strokeRect(11, 11, 106, 106);
+
+        return new THREE.CanvasTexture(tc);
+    }
+
+    function createFloorTexture() {
+        const tc = document.createElement("canvas");
+        tc.width = 64;
+        tc.height = 64;
+        const t = tc.getContext("2d");
+
+        t.fillStyle = "#03050d";
+        t.fillRect(0, 0, 64, 64);
+        t.strokeStyle = "#0c1533";
+        t.lineWidth = 1.5;
+        t.strokeRect(1, 1, 62, 62);
+
+        const tex = new THREE.CanvasTexture(tc);
+        tex.wrapS = THREE.RepeatWrapping;
+        tex.wrapT = THREE.RepeatWrapping;
+        tex.repeat.set(COLS, ROWS);
+        return tex;
+    }
+
+    // =========================================================================
+    // CONSTRUCCIÓN DEL LABERINTO 3D (Geometrías y materiales pre-asignados)
+    // =========================================================================
+    const mazeGroup = new THREE.Group();
+    scene.add(mazeGroup);
+
+    const pelletsGroup = new THREE.Group();
+    scene.add(pelletsGroup);
+
+    const wallMat = new THREE.MeshStandardMaterial({
+        map: createWallTexture(),
+        roughness: 0.5,
+        metalness: 0.2,
+        emissive: 0x051447,
+        emissiveIntensity: 0.45
+    });
+
+    const floorMesh = new THREE.Mesh(
+        new THREE.PlaneGeometry(WORLD_W, WORLD_H),
+        new THREE.MeshStandardMaterial({
+            map: createFloorTexture(),
+            roughness: 0.9,
+            metalness: 0.05
+        })
+    );
+    floorMesh.rotation.x = -Math.PI / 2;
+    scene.add(floorMesh);
+
+    const ceilingMesh = new THREE.Mesh(
+        new THREE.PlaneGeometry(WORLD_W, WORLD_H),
+        new THREE.MeshBasicMaterial({ color: 0x02040a })
+    );
+    ceilingMesh.rotation.x = Math.PI / 2;
+    ceilingMesh.position.y = WALL_HEIGHT;
+    scene.add(ceilingMesh);
+
+    const wallGeo = new THREE.BoxGeometry(CELL, WALL_HEIGHT, CELL);
+
+    for (let r = 0; r < ROWS; r++) {
+        for (let c = 0; c < COLS; c++) {
+            if (RAW_MAP[r][c] === "1") {
+                const pos = gridToWorld(c, r);
+                const wall = new THREE.Mesh(wallGeo, wallMat);
+                wall.position.set(pos.x, WALL_HEIGHT / 2, pos.z);
+                mazeGroup.add(wall);
+            }
+        }
+    }
+
+    // =========================================================================
+    // PUNTOS Y PÍLDORAS DE PODER (Sin luces individuales por píldora = 0 lag)
+    // =========================================================================
+    let pelletItems = [];
+    let remainingPellets = 0;
+
+    const smallPelletGeo = new THREE.SphereGeometry(0.32, 8, 8);
+    const smallPelletMat = new THREE.MeshBasicMaterial({ color: 0xffe082 });
+    const powerPelletGeo = new THREE.SphereGeometry(0.8, 12, 12);
+    const powerPelletMat = new THREE.MeshBasicMaterial({ color: 0xffffff });
+
+    function buildPellets() {
+        while (pelletsGroup.children.length > 0) {
+            pelletsGroup.remove(pelletsGroup.children[0]);
+        }
+        pelletItems = [];
+        remainingPellets = 0;
+
+        for (let r = 0; r < ROWS; r++) {
+            for (let c = 0; c < COLS; c++) {
+                const ch = RAW_MAP[r][c];
+                if (ch === "2" || ch === "3") {
+                    const isPower = ch === "3";
+                    const pos = gridToWorld(c, r);
+                    const mesh = new THREE.Mesh(
+                        isPower ? powerPelletGeo : smallPelletGeo,
+                        isPower ? powerPelletMat : smallPelletMat
+                    );
+                    const baseY = isPower ? 1.85 : 1.5;
+                    mesh.position.set(pos.x, baseY, pos.z);
+                    pelletsGroup.add(mesh);
+                    pelletItems.push({
+                        mesh: mesh,
+                        col: c,
+                        row: r,
+                        x: pos.x,
+                        z: pos.z,
+                        isPower: isPower,
+                        eaten: false,
+                        baseY: baseY
+                    });
+                    remainingPellets++;
+                }
+            }
+        }
+    }
+
+    // =========================================================================
+    // SUPERPODER ROJO (Aparece aleatoriamente cada 10s en cualquier pasillo)
+    // =========================================================================
+    const redOrbGeo = new THREE.SphereGeometry(0.92, 14, 14);
+    const redOrbMat = new THREE.MeshBasicMaterial({ color: 0xff2222 });
+    const redOrbMesh = new THREE.Mesh(redOrbGeo, redOrbMat);
+    const redOrbLight = new THREE.PointLight(0xff2222, 3.0, 18, 1.3);
+    redOrbMesh.add(redOrbLight);
+    redOrbMesh.visible = false;
+    scene.add(redOrbMesh);
+
+    const redOrb = {
+        active: false,
+        col: 0,
+        row: 0,
+        x: 0,
+        z: 0,
+        spawnTimer: 10.0 // Aparece por primera vez a los 10 segundos
+    };
+
+    function spawnRedOrb() {
+        if (OPEN_CELLS.length === 0) return;
+        const pick = OPEN_CELLS[Math.floor(Math.random() * OPEN_CELLS.length)];
+        const pos = gridToWorld(pick.col, pick.row);
+        redOrb.active = true;
+        redOrb.col = pick.col;
+        redOrb.row = pick.row;
+        redOrb.x = pos.x;
+        redOrb.z = pos.z;
+        redOrbMesh.position.set(pos.x, 2.0, pos.z);
+        redOrbMesh.visible = true;
+    }
+
+    function hideRedOrb() {
+        redOrb.active = false;
+        redOrbMesh.visible = false;
+        redOrb.spawnTimer = 10.0;
+    }
+
+    // =========================================================================
+    // AVATARES DE LOS JUGADORES (Para verse mutuamente)
+    // =========================================================================
+    function createPlayerAvatar(colorHex) {
+        const group = new THREE.Group();
+        const body = new THREE.Mesh(
+            new THREE.SphereGeometry(0.95, 14, 14),
+            new THREE.MeshStandardMaterial({
+                color: colorHex,
+                emissive: colorHex,
+                emissiveIntensity: 0.75,
+                roughness: 0.25
+            })
+        );
+        body.position.y = 1.65;
+        group.add(body);
+
+        const eyeMat = new THREE.MeshBasicMaterial({ color: 0x050505 });
+        const leftEye = new THREE.Mesh(new THREE.SphereGeometry(0.16, 6, 6), eyeMat);
+        leftEye.position.set(-0.32, 1.95, -0.82);
+        const rightEye = new THREE.Mesh(new THREE.SphereGeometry(0.16, 6, 6), eyeMat);
+        rightEye.position.set(0.32, 1.95, -0.82);
+        group.add(leftEye, rightEye);
+
+        scene.add(group);
+        return group;
+    }
+
+    // =========================================================================
+    // FANTASMAS GIGANTES (Materiales pre-asignados + Overlay X-Ray depthTest:false)
+    // =========================================================================
+    const sharedDomeGeo = new THREE.SphereGeometry(1.75, 16, 12, 0, Math.PI * 2, 0, Math.PI / 2);
+    const sharedTorsoGeo = new THREE.CylinderGeometry(1.75, 1.82, 2.15, 16, 1, false);
+    const sharedSkirtGeo = new THREE.ConeGeometry(0.68, 1.15, 8);
+    const sharedEyeGeo = new THREE.SphereGeometry(0.46, 10, 10);
+    const sharedPupilGeo = new THREE.SphereGeometry(0.22, 8, 8);
+    const sharedWhiteMat = new THREE.MeshBasicMaterial({ color: 0xffffff });
+    const sharedPupilMat = new THREE.MeshBasicMaterial({ color: 0x050814 });
+
+    // Materiales compartidos para estado vulnerable (CERO lag al comer bola gigante)
+    const matVulnerableBlue = new THREE.MeshStandardMaterial({
+        color: 0x1d4ed8,
+        emissive: 0x1d4ed8,
+        emissiveIntensity: 0.9,
+        roughness: 0.25
+    });
+    const matVulnerableWhite = new THREE.MeshStandardMaterial({
+        color: 0xf8fafc,
+        emissive: 0xf8fafc,
+        emissiveIntensity: 0.85,
+        roughness: 0.25
+    });
+
+    // Material X-Ray pre-asignado para ver fantasmas a través de las paredes
+    const xrayGhostGeo = new THREE.SphereGeometry(1.85, 12, 10);
+
+    function createGhostModel(colorHex) {
+        const group = new THREE.Group();
+
+        const matNormal = new THREE.MeshStandardMaterial({
+            color: colorHex,
+            emissive: colorHex,
+            emissiveIntensity: 0.9,
+            roughness: 0.22
+        });
+
+        const parts = [];
+
+        const dome = new THREE.Mesh(sharedDomeGeo, matNormal);
+        dome.position.y = 2.75;
+        group.add(dome);
+        parts.push(dome);
+
+        const torso = new THREE.Mesh(sharedTorsoGeo, matNormal);
+        torso.position.y = 1.68;
+        group.add(torso);
+        parts.push(torso);
+
+        for (let i = 0; i < 6; i++) {
+            const ang = (i / 6) * Math.PI * 2;
+            const lobe = new THREE.Mesh(sharedSkirtGeo, matNormal);
+            lobe.rotation.x = Math.PI;
+            lobe.position.set(Math.cos(ang) * 1.24, 0.58, Math.sin(ang) * 1.24);
+            group.add(lobe);
+            parts.push(lobe);
+        }
+
+        const eyeL = new THREE.Mesh(sharedEyeGeo, sharedWhiteMat);
+        eyeL.position.set(-0.66, 2.95, 1.48);
+        const pupilL = new THREE.Mesh(sharedPupilGeo, sharedPupilMat);
+        pupilL.position.set(0, 0, 0.34);
+        eyeL.add(pupilL);
+
+        const eyeR = new THREE.Mesh(sharedEyeGeo, sharedWhiteMat);
+        eyeR.position.set(0.66, 2.95, 1.48);
+        const pupilR = new THREE.Mesh(sharedPupilGeo, sharedPupilMat);
+        pupilR.position.set(0, 0, 0.34);
+        eyeR.add(pupilR);
+        group.add(eyeL, eyeR);
+
+        // Luz puntual de color propio que ilumina los pasillos
+        const light = new THREE.PointLight(colorHex, 3.6, 22, 1.4);
+        light.position.set(0, 2.9, 0);
+        group.add(light);
+
+        // Silueta X-Ray (visible únicamente cuando el jugador actual tiene el Superpoder Rojo)
+        const xrayMat = new THREE.MeshBasicMaterial({
+            color: colorHex,
+            transparent: true,
+            opacity: 0.72,
+            depthTest: false,
+            depthWrite: false,
+            fog: false
+        });
+        const xrayMesh = new THREE.Mesh(xrayGhostGeo, xrayMat);
+        xrayMesh.position.y = 2.4;
+        xrayMesh.renderOrder = 999;
+        xrayMesh.visible = false;
+        group.add(xrayMesh);
+
+        scene.add(group);
+        return {
+            group: group,
+            parts: parts,
+            matNormal: matNormal,
+            light: light,
+            xrayMesh: xrayMesh,
+            colorHex: colorHex,
+            visualState: "normal"
+        };
+    }
+
+    function applyGhostVisualState(model, mode) {
+        if (model.visualState === mode) return;
+        model.visualState = mode;
+
+        let targetMat = model.matNormal;
+        let targetLightHex = model.colorHex;
+        let targetIntensity = 3.6;
+
+        if (mode === "blue") {
+            targetMat = matVulnerableBlue;
+            targetLightHex = 0x1d4ed8;
+            targetIntensity = 2.8;
+        } else if (mode === "white") {
+            targetMat = matVulnerableWhite;
+            targetLightHex = 0xf8fafc;
+            targetIntensity = 3.0;
+        }
+
+        for (let i = 0; i < model.parts.length; i++) {
+            model.parts[i].material = targetMat;
+        }
+        model.light.color.setHex(targetLightHex);
+        model.light.intensity = targetIntensity;
+        model.xrayMesh.material.color.setHex(targetLightHex);
+    }
+
+    // =========================================================================
+    // ESTADO GENERAL DEL JUEGO
+    // =========================================================================
+    let gameState = "START"; // START, PLAYING, GAME_OVER, WIN
+    let level = 1;
+    let frightenedTimer = 0;
+    const FRIGHTENED_DURATION = 8.0;
+    const SUPERPOWER_DURATION = 10.0;
+    let globalTime = 0;
+    let lastTimestamp = 0;
+    let lastHudTick = 0;
+
+    // Teclas presionadas
+    const keys = {};
+    window.addEventListener("keydown", (e) => {
+        if (e.key === "ArrowUp" || e.key === "ArrowDown" || e.key === "ArrowLeft" || e.key === "ArrowRight" || e.key === " ") {
+            e.preventDefault();
+        }
+        audio.init();
+        keys[e.key.toLowerCase()] = true;
+    });
+    window.addEventListener("keyup", (e) => {
+        keys[e.key.toLowerCase()] = false;
+    });
+
+    // Jugadores
+    const players = [
+        {
+            id: 1,
+            color: "#ffe600",
+            colorHex: 0xffe600,
+            camera: cameraP1,
+            light: new THREE.PointLight(0xffe600, 3.2, 24, 1.3),
+            avatar: createPlayerAvatar(0xffe600),
+            startCol: 10,
+            startRow: 23,
+            startYaw: Math.PI / 2,
+            x: 0, z: 0, yaw: 0,
+            score: 0,
+            lives: 3,
+            alive: true,
+            invulnTimer: 0,
+            superTimer: 0,
+            flashEl: flashP1El,
+            xrayEl: xrayP1El,
+            superBadgeEl: superP1El,
+            superTimeEl: superT1El
+        },
+        {
+            id: 2,
+            color: "#00f0ff",
+            colorHex: 0x00f0ff,
+            camera: cameraP2,
+            light: new THREE.PointLight(0x00f0ff, 3.2, 24, 1.3),
+            avatar: createPlayerAvatar(0x00f0ff),
+            startCol: 12,
+            startRow: 23,
+            startYaw: -Math.PI / 2,
+            x: 0, z: 0, yaw: 0,
+            score: 0,
+            lives: 3,
+            alive: true,
+            invulnTimer: 0,
+            superTimer: 0,
+            flashEl: flashP2El,
+            xrayEl: xrayP2El,
+            superBadgeEl: superP2El,
+            superTimeEl: superT2El
+        }
+    ];
+
+    for (let i = 0; i < players.length; i++) {
+        scene.add(players[i].light);
+    }
+
+    // Fantasmas clásicos (aparecen alrededor de la casa central)
+    const ghostDefs = [
+        { name: "Blinky", color: "#ff2244", hex: 0xff2244, col: 11, row: 8,  dir: { x: 1, z: 0 } },
+        { name: "Pinky",  color: "#ff66cc", hex: 0xff66cc, col: 11, row: 10, dir: { x: 0, z: -1 } },
+        { name: "Inky",   color: "#00ffff", hex: 0x00ffff, col: 10, row: 11, dir: { x: 1, z: 0 } },
+        { name: "Clyde",  color: "#ff9922", hex: 0xff9922, col: 12, row: 11, dir: { x: -1, z: 0 } }
+    ];
+
+    let ghosts = [];
+
+    function initGhosts() {
+        for (let i = 0; i < ghosts.length; i++) {
+            scene.remove(ghosts[i].model.group);
+        }
+        ghosts = [];
+        for (let i = 0; i < ghostDefs.length; i++) {
+            const def = ghostDefs[i];
+            const pos = gridToWorld(def.col, def.row);
+            const model = createGhostModel(def.hex);
+            model.group.position.set(pos.x, 0, pos.z);
+            ghosts.push({
+                name: def.name,
+                color: def.color,
+                hex: def.hex,
+                startCol: def.col,
+                startRow: def.row,
+                x: pos.x,
+                z: pos.z,
+                dir: { x: def.dir.x, z: def.dir.z },
+                speed: 7.4 + i * 0.35 + (level - 1) * 0.65,
+                model: model,
+                lastTileKey: "",
+                releaseTimer: i * 1.3
+            });
+        }
+    }
+
+    function syncPlayerObjects(p) {
+        p.camera.position.set(p.x, 2.25, p.z);
+        p.camera.rotation.order = "YXZ";
+        p.camera.rotation.y = p.yaw;
+        p.camera.rotation.x = 0;
+        p.light.position.set(p.x, 2.7, p.z);
+        p.avatar.position.set(p.x, 0, p.z);
+        p.avatar.rotation.y = p.yaw;
+        p.avatar.visible = p.alive;
+    }
+
+    function resetPlayerPos(p) {
+        const pos = gridToWorld(p.startCol, p.startRow);
+        p.x = pos.x;
+        p.z = pos.z;
+        p.yaw = p.startYaw;
+        p.invulnTimer = 2.6;
+        syncPlayerObjects(p);
+    }
+
+    // =========================================================================
+    // HUD (Actualización optimizada sin thrashing del DOM)
+    // =========================================================================
+    function createPacmanSVG(color) {
+        return '<svg class="mini-icon" viewBox="0 0 24 24" aria-hidden="true">' +
+            '<path fill="' + color + '" d="M12 2a10 10 0 1 0 9.16 14.02L12 12l9.16-4.02A10 10 0 0 0 12 2z"/>' +
+            '</svg>';
+    }
+
+    function updateHUD() {
+        scoreP1El.textContent = players[0].score;
+        scoreP2El.textContent = players[1].score;
+        levelDisplayEl.textContent = level;
+        pelletsDisplayEl.textContent = remainingPellets;
+
+        if (players[0].alive && players[0].lives > 0) {
+            livesP1El.innerHTML = Array(players[0].lives).fill(createPacmanSVG("#ffe600")).join("");
+        } else {
+            livesP1El.innerHTML = '<span class="eliminated-tag">ELIMINADO</span>';
+        }
+
+        if (players[1].alive && players[1].lives > 0) {
+            livesP2El.innerHTML = Array(players[1].lives).fill(createPacmanSVG("#00f0ff")).join("");
+        } else {
+            livesP2El.innerHTML = '<span class="eliminated-tag">ELIMINADO</span>';
+        }
+    }
+
+    function updateTimersHUD() {
+        if (frightenedTimer > 0) {
+            powerBannerEl.style.display = "block";
+            powerTimerTextEl.textContent = frightenedTimer.toFixed(1);
+        } else {
+            powerBannerEl.style.display = "none";
+        }
+
+        for (let i = 0; i < players.length; i++) {
+            const p = players[i];
+            if (p.superTimer > 0 && p.alive) {
+                p.superBadgeEl.classList.add("active");
+                p.superTimeEl.textContent = p.superTimer.toFixed(1);
+                p.xrayEl.classList.add("active");
+            } else {
+                p.superBadgeEl.classList.remove("active");
+                p.xrayEl.classList.remove("active");
+            }
+        }
+    }
+
+    // =========================================================================
+    // COLISIONES PRECISAS CÍRCULO VS PAREDES (Deslizamiento suave)
+    // =========================================================================
+    function canOccupy(x, z, radius) {
+        const minCol = Math.floor((x - radius + WORLD_W / 2) / CELL);
+        const maxCol = Math.floor((x + radius + WORLD_W / 2) / CELL);
+        const minRow = Math.floor((z - radius + WORLD_H / 2) / CELL);
+        const maxRow = Math.floor((z + radius + WORLD_H / 2) / CELL);
+
+        for (let r = minRow; r <= maxRow; r++) {
+            for (let c = minCol; c <= maxCol; c++) {
+                if (isWallCell(c, r)) {
+                    const boxMinX = c * CELL - WORLD_W / 2;
+                    const boxMaxX = (c + 1) * CELL - WORLD_W / 2;
+                    const boxMinZ = r * CELL - WORLD_H / 2;
+                    const boxMaxZ = (r + 1) * CELL - WORLD_H / 2;
+
+                    const closestX = Math.max(boxMinX, Math.min(x, boxMaxX));
+                    const closestZ = Math.max(boxMinZ, Math.min(z, boxMaxZ));
+
+                    const dx = x - closestX;
+                    const dz = z - closestZ;
+                    if (dx * dx + dz * dz < radius * radius) {
+                        return false;
+                    }
+                }
+            }
+        }
+        return true;
+    }
+
+    // =========================================================================
+    // INICIO, REINICIO Y FIN DE JUEGO
+    // =========================================================================
+    function startGame() {
+        audio.init();
+        audio.playStart();
+        level = 1;
+        frightenedTimer = 0;
+
+        for (let i = 0; i < players.length; i++) {
+            players[i].score = 0;
+            players[i].lives = 3;
+            players[i].alive = true;
+            players[i].superTimer = 0;
+            players[i].xrayEl.classList.remove("active");
+            players[i].superBadgeEl.classList.remove("active");
+        }
+
+        hideRedOrb();
+        buildPellets();
+        initGhosts();
+        for (let i = 0; i < players.length; i++) {
+            resetPlayerPos(players[i]);
+        }
+        updateHUD();
+        updateTimersHUD();
+
+        startOverlay.classList.add("hidden");
+        gameOverOverlay.classList.add("hidden");
+        gameState = "PLAYING";
+        lastTimestamp = performance.now();
+    }
+
+    function finishGame(isWin) {
+        gameState = isWin ? "WIN" : "GAME_OVER";
+        const s1 = players[0].score;
+        const s2 = players[1].score;
+        finalScoreP1El.textContent = s1;
+        finalScoreP2El.textContent = s2;
+        finalCardP1.classList.remove("winner");
+        finalCardP2.classList.remove("winner");
+
+        if (isWin) {
+            gameOverTitle.textContent = "¡LABERINTO COMPLETADO!";
+            gameOverTitle.style.color = "#4ade80";
+            audio.playWin();
+        } else {
+            gameOverTitle.textContent = "FIN DEL JUEGO";
+            gameOverTitle.style.color = "#ef4444";
+        }
+
+        if (s1 > s2) {
+            winnerBanner.textContent = "¡GANÓ JUGADOR 1 (AMARILLO)!";
+            winnerBanner.style.color = "#ffe600";
+            finalCardP1.classList.add("winner");
+        } else if (s2 > s1) {
+            winnerBanner.textContent = "¡GANÓ JUGADOR 2 (CIAN)!";
+            winnerBanner.style.color = "#00f0ff";
+            finalCardP2.classList.add("winner");
+        } else {
+            winnerBanner.textContent = "¡EMPATE ÉPICO!";
+            winnerBanner.style.color = "#4ade80";
+        }
+
+        gameOverOverlay.classList.remove("hidden");
+    }
+
+    // =========================================================================
+    // ACTUALIZACIÓN DE JUGADORES, FANTASMAS Y SUPERPODERES
+    // =========================================================================
+    function updatePlayerInput(p, dt) {
+        if (!p.alive) return;
+
+        if (p.invulnTimer > 0) p.invulnTimer = Math.max(0, p.invulnTimer - dt);
+        if (p.superTimer > 0) p.superTimer = Math.max(0, p.superTimer - dt);
+
+        let moveForward = 0;
+        let turn = 0;
+
+        if (p.id === 1) {
+            if (keys["w"]) moveForward += 1;
+            if (keys["s"]) moveForward -= 1;
+            if (keys["a"]) turn += 1;
+            if (keys["d"]) turn -= 1;
+        } else {
+            if (keys["arrowup"]) moveForward += 1;
+            if (keys["arrowdown"]) moveForward -= 1;
+            if (keys["arrowleft"]) turn += 1;
+            if (keys["arrowright"]) turn -= 1;
+        }
+
+        const speedMultiplier = p.superTimer > 0 ? 1.75 : 1.0;
+        const turnSpeed = 2.5;
+        const moveSpeed = 12.2 * speedMultiplier;
+
+        p.yaw += turn * turnSpeed * dt;
+
+        if (moveForward !== 0) {
+            const forwardX = -Math.sin(p.yaw);
+            const forwardZ = -Math.cos(p.yaw);
+            const stepX = forwardX * moveForward * moveSpeed * dt;
+            const stepZ = forwardZ * moveForward * moveSpeed * dt;
+
+            if (canOccupy(p.x + stepX, p.z, PLAYER_RADIUS)) {
+                p.x += stepX;
+            }
+            if (canOccupy(p.x, p.z + stepZ, PLAYER_RADIUS)) {
+                p.z += stepZ;
+            }
+        }
+
+        syncPlayerObjects(p);
+
+        // Recoger puntos y píldoras de poder
+        for (let i = 0; i < pelletItems.length; i++) {
+            const item = pelletItems[i];
+            if (item.eaten) continue;
+            const dx = p.x - item.x;
+            const dz = p.z - item.z;
+            const eatRadius = item.isPower ? 2.3 : 1.85;
+            if (dx * dx + dz * dz < eatRadius * eatRadius) {
+                item.eaten = true;
+                item.mesh.visible = false;
+                remainingPellets--;
+
+                if (item.isPower) {
+                    p.score += 50;
+                    frightenedTimer = FRIGHTENED_DURATION;
+                    audio.playPowerPellet();
+                } else {
+                    p.score += 10;
+                    audio.playWaka();
+                }
+                updateHUD();
+
+                if (remainingPellets <= 0) {
+                    finishGame(true);
+                    return;
+                }
+            }
+        }
+
+        // Recoger Superpoder Rojo (Velocidad 1.75x + Visión X-Ray 10s)
+        if (redOrb.active) {
+            const rdx = p.x - redOrb.x;
+            const rdz = p.z - redOrb.z;
+            if (rdx * rdx + rdz * rdz < 2.6 * 2.6) {
+                p.superTimer = SUPERPOWER_DURATION;
+                p.score += 75;
+                hideRedOrb();
+                audio.playRedSuperpower();
+                updateHUD();
+                updateTimersHUD();
+            }
+        }
+    }
+
+    function updateGhosts(dt) {
+        const isFrightened = frightenedTimer > 0;
+        const flashWhite = isFrightened && frightenedTimer < 2.4 && Math.floor(frightenedTimer * 9) % 2 === 0;
+        const targetMode = isFrightened ? (flashWhite ? "white" : "blue") : "normal";
+
+        for (let i = 0; i < ghosts.length; i++) {
+            const g = ghosts[i];
+            applyGhostVisualState(g.model, targetMode);
+
+            if (g.releaseTimer > 0) {
+                g.releaseTimer -= dt;
+                g.model.group.position.y = Math.sin(globalTime * 5 + i) * 0.25;
+                continue;
+            }
+
+            const speed = isFrightened ? g.speed * 0.65 : g.speed;
+            const tile = worldToGrid(g.x, g.z);
+            const center = gridToWorld(tile.col, tile.row);
+            const distCenter = Math.hypot(g.x - center.x, g.z - center.z);
+            const tileKey = tile.col + "," + tile.row;
+
+            if (distCenter <= Math.max(0.38, speed * dt * 0.85) && g.lastTileKey !== tileKey) {
+                g.x = center.x;
+                g.z = center.z;
+                g.lastTileKey = tileKey;
+
+                const allDirs = [
+                    { x: 1, z: 0 }, { x: -1, z: 0 },
+                    { x: 0, z: 1 }, { x: 0, z: -1 }
+                ];
+                const validDirs = [];
+                for (let d = 0; d < allDirs.length; d++) {
+                    if (!isWallCell(tile.col + allDirs[d].x, tile.row + allDirs[d].z)) {
+                        validDirs.push(allDirs[d]);
+                    }
+                }
+
+                let choices = validDirs.filter(d => !(d.x === -g.dir.x && d.z === -g.dir.z));
+                if (choices.length === 0) choices = validDirs;
+
+                if (choices.length > 0) {
+                    if (isFrightened || Math.random() < 0.28) {
+                        g.dir = choices[Math.floor(Math.random() * choices.length)];
+                    } else {
+                        let bestP = null;
+                        let bestDist = Infinity;
+                        for (let pi = 0; pi < players.length; pi++) {
+                            const p = players[pi];
+                            if (!p.alive) continue;
+                            const d = Math.hypot(p.x - g.x, p.z - g.z);
+                            if (d < bestDist) {
+                                bestDist = d;
+                                bestP = p;
+                            }
+                        }
+                        if (bestP) {
+                            let bestDir = choices[0];
+                            let minD = Infinity;
+                            for (let ci = 0; ci < choices.length; ci++) {
+                                const np = gridToWorld(tile.col + choices[ci].x, tile.row + choices[ci].z);
+                                const dist = Math.hypot(bestP.x - np.x, bestP.z - np.z);
+                                if (dist < minD) {
+                                    minD = dist;
+                                    bestDir = choices[ci];
+                                }
+                            }
+                            g.dir = bestDir;
+                        }
+                    }
+                }
+            }
+
+            g.x += g.dir.x * speed * dt;
+            g.z += g.dir.z * speed * dt;
+
+            g.model.group.position.set(g.x, Math.sin(globalTime * 4.5 + i) * 0.24, g.z);
+            g.model.group.rotation.y = Math.atan2(g.dir.x, g.dir.z);
+        }
+    }
+
+    function triggerDamageFlash(p) {
+        p.flashEl.classList.add("active");
+        setTimeout(() => { p.flashEl.classList.remove("active"); }, 220);
+    }
+
+    function checkPlayerGhostCollisions() {
+        const isFrightened = frightenedTimer > 0;
+        for (let pi = 0; pi < players.length; pi++) {
+            const p = players[pi];
+            if (!p.alive) continue;
+            for (let gi = 0; gi < ghosts.length; gi++) {
+                const g = ghosts[gi];
+                const dist = Math.hypot(p.x - g.x, p.z - g.z);
+                if (dist < 2.6) {
+                    if (isFrightened) {
+                        p.score += 200;
+                        audio.playEatGhost();
+                        const centerPos = gridToWorld(11, 10);
+                        g.x = centerPos.x;
+                        g.z = centerPos.z;
+                        g.lastTileKey = "";
+                        g.releaseTimer = 2.4;
+                        g.model.group.position.set(g.x, 0, g.z);
+                        updateHUD();
+                    } else if (p.invulnTimer <= 0) {
+                        p.lives--;
+                        audio.playDeath();
+                        triggerDamageFlash(p);
+                        if (p.lives <= 0) {
+                            p.alive = false;
+                            p.superTimer = 0;
+                            p.avatar.visible = false;
+                        } else {
+                            resetPlayerPos(p);
+                        }
+                        updateHUD();
+
+                        if (!players[0].alive && !players[1].alive) {
+                            finishGame(false);
+                            return;
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    // =========================================================================
+    // MINIMAPA EN VIVO (23x25)
+    // =========================================================================
+    function drawMinimap() {
+        const cw = minimapCanvas.width;
+        const ch = minimapCanvas.height;
+        const cellW = cw / COLS;
+        const cellH = ch / ROWS;
+
+        mCtx.fillStyle = "#000000";
+        mCtx.fillRect(0, 0, cw, ch);
+
+        mCtx.fillStyle = "#1d4ed8";
+        for (let r = 0; r < ROWS; r++) {
+            for (let c = 0; c < COLS; c++) {
+                if (RAW_MAP[r][c] === "1") {
+                    mCtx.fillRect(c * cellW, r * cellH, cellW - 0.3, cellH - 0.3);
+                }
+            }
+        }
+
+        // Puntos
+        for (let i = 0; i < pelletItems.length; i++) {
+            const item = pelletItems[i];
+            if (item.eaten) continue;
+            mCtx.fillStyle = item.isPower ? "#ffffff" : "#fde047";
+            mCtx.beginPath();
+            mCtx.arc((item.col + 0.5) * cellW, (item.row + 0.5) * cellH, item.isPower ? 2.2 : 0.95, 0, Math.PI * 2);
+            mCtx.fill();
+        }
+
+        // Superpoder Rojo en el minimapa (parpadeando)
+        if (redOrb.active) {
+            const pulseR = 2.6 + Math.sin(globalTime * 10) * 0.8;
+            mCtx.fillStyle = "#ff2222";
+            mCtx.beginPath();
+            mCtx.arc((redOrb.col + 0.5) * cellW, (redOrb.row + 0.5) * cellH, pulseR, 0, Math.PI * 2);
+            mCtx.fill();
+        }
+
+        // Fantasmas
+        const isFrightened = frightenedTimer > 0;
+        for (let i = 0; i < ghosts.length; i++) {
+            const g = ghosts[i];
+            const gx = ((g.x + WORLD_W / 2) / CELL) * cellW;
+            const gz = ((g.z + WORLD_H / 2) / CELL) * cellH;
+            mCtx.fillStyle = isFrightened ? "#3b82f6" : g.color;
+            mCtx.beginPath();
+            mCtx.arc(gx, gz, 2.7, 0, Math.PI * 2);
+            mCtx.fill();
+        }
+
+        // Jugadores + línea de dirección
+        for (let i = 0; i < players.length; i++) {
+            const p = players[i];
+            if (!p.alive) continue;
+            const px = ((p.x + WORLD_W / 2) / CELL) * cellW;
+            const pz = ((p.z + WORLD_H / 2) / CELL) * cellH;
+            mCtx.fillStyle = p.color;
+            mCtx.beginPath();
+            mCtx.arc(px, pz, 2.9, 0, Math.PI * 2);
+            mCtx.fill();
+
+            const dirX = -Math.sin(p.yaw);
+            const dirZ = -Math.cos(p.yaw);
+            mCtx.strokeStyle = p.color;
+            mCtx.lineWidth = 1.5;
+            mCtx.beginPath();
+            mCtx.moveTo(px, pz);
+            mCtx.lineTo(px + dirX * 5.5, pz + dirZ * 5.5);
+            mCtx.stroke();
+        }
+    }
+
+    // =========================================================================
+    // RENDERIZADO EN PANTALLA DIVIDIDA CON VISIÓN X-RAY POR JUGADOR (r128 seguro)
+    // =========================================================================
+    function renderSplitScreen() {
+        const w = window.innerWidth;
+        const h = window.innerHeight;
+        const halfW = Math.floor(w / 2);
+
+        // --- Mitad Izquierda: Jugador 1 ---
+        players[0].avatar.visible = false;
+        players[1].avatar.visible = players[1].alive;
+        const p1Xray = players[0].superTimer > 0 && players[0].alive;
+        for (let i = 0; i < ghosts.length; i++) {
+            ghosts[i].model.xrayMesh.visible = p1Xray;
+        }
+        renderer.setViewport(0, 0, halfW, h);
+        renderer.setScissor(0, 0, halfW, h);
+        renderer.render(scene, cameraP1);
+
+        // --- Mitad Derecha: Jugador 2 ---
+        players[0].avatar.visible = players[0].alive;
+        players[1].avatar.visible = false;
+        const p2Xray = players[1].superTimer > 0 && players[1].alive;
+        for (let i = 0; i < ghosts.length; i++) {
+            ghosts[i].model.xrayMesh.visible = p2Xray;
+        }
+        renderer.setViewport(halfW, 0, w - halfW, h);
+        renderer.setScissor(halfW, 0, w - halfW, h);
+        renderer.render(scene, cameraP2);
+    }
+
+    // =========================================================================
+    // BUCLE PRINCIPAL A 60FPS
+    // =========================================================================
+    function animate(now) {
+        requestAnimationFrame(animate);
+        const dt = Math.min(0.05, (now - lastTimestamp) / 1000 || 0.016);
+        lastTimestamp = now;
+        globalTime += dt;
+
+        // Pulso del Superpoder Rojo
+        if (redOrb.active) {
+            const rs = 1 + Math.sin(globalTime * 8) * 0.22;
+            redOrbMesh.scale.set(rs, rs, rs);
+            redOrbMesh.position.y = 2.0 + Math.sin(globalTime * 4) * 0.25;
+        }
+
+        if (gameState === "PLAYING") {
+            if (frightenedTimer > 0) {
+                frightenedTimer = Math.max(0, frightenedTimer - dt);
+            }
+
+            if (!redOrb.active) {
+                redOrb.spawnTimer -= dt;
+                if (redOrb.spawnTimer <= 0) {
+                    spawnRedOrb();
+                }
+            }
+
+            updatePlayerInput(players[0], dt);
+            updatePlayerInput(players[1], dt);
+            updateGhosts(dt);
+            checkPlayerGhostCollisions();
+
+            // Actualizar contadores del DOM solo ~10 veces por segundo para cero lag
+            if (now - lastHudTick > 100) {
+                lastHudTick = now;
+                updateTimersHUD();
+            }
+        }
+
+        renderSplitScreen();
+        drawMinimap();
+    }
+
+    // =========================================================================
+    // EVENTOS DE BOTONES
+    // =========================================================================
+    document.getElementById("startBtn").addEventListener("click", startGame);
+    document.getElementById("playAgainBtn").addEventListener("click", startGame);
+    document.getElementById("restartBtn").addEventListener("click", startGame);
+    muteBtn.addEventListener("click", () => {
+        audio.init();
+        const isMuted = audio.toggleMute();
+        muteBtn.textContent = isMuted ? "SONIDO: OFF" : "SONIDO: ON";
+    });
+
+    // Preparar escena inicial
+    buildPellets();
+    initGhosts();
+    for (let i = 0; i < players.length; i++) {
+        resetPlayerPos(players[i]);
+    }
+    updateHUD();
+
+    lastTimestamp = performance.now();
+    requestAnimationFrame(animate);
+})();
+</script>
+</body>
+</html>

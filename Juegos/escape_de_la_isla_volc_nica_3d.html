@@ -1,0 +1,1269 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <title>Escape de la Isla Volcánica 3D</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <style>
+    @import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;600;700;900&display=swap');
+
+    * {
+      box-sizing: border-box;
+      user-select: none;
+      -webkit-user-select: none;
+      touch-action: none;
+    }
+
+    html, body {
+      margin: 0;
+      padding: 0;
+      width: 100%;
+      height: 100%;
+      overflow: hidden;
+      background: #06131d;
+      font-family: 'Inter', system-ui, -apple-system, sans-serif;
+    }
+
+    #game-canvas {
+      position: fixed;
+      inset: 0;
+      width: 100%;
+      height: 100%;
+      display: block;
+    }
+
+    .split-divider {
+      position: fixed;
+      pointer-events: none;
+      z-index: 20;
+      background: linear-gradient(180deg, rgba(255,255,255,0.2), rgba(251,146,60,0.92), rgba(255,255,255,0.2));
+      box-shadow: 0 0 16px rgba(251, 146, 60, 0.75);
+    }
+
+    .split-divider.vertical {
+      top: 0;
+      bottom: 0;
+      left: 50%;
+      width: 3px;
+      transform: translateX(-50%);
+    }
+
+    .split-divider.horizontal {
+      left: 0;
+      right: 0;
+      top: 50%;
+      height: 3px;
+      transform: translateY(-50%);
+      background: linear-gradient(90deg, rgba(255,255,255,0.2), rgba(251,146,60,0.92), rgba(255,255,255,0.2));
+    }
+
+    .hud-glass {
+      background: rgba(8, 17, 28, 0.74);
+      backdrop-filter: blur(10px);
+      -webkit-backdrop-filter: blur(10px);
+      border: 1px solid rgba(255, 255, 255, 0.14);
+      box-shadow: 0 10px 30px rgba(0, 0, 0, 0.45);
+    }
+
+    .touch-btn {
+      background: rgba(15, 23, 42, 0.75);
+      border: 2px solid rgba(255, 255, 255, 0.25);
+      backdrop-filter: blur(6px);
+      transition: transform 0.08s ease, background 0.12s ease;
+    }
+
+    .touch-btn:active, .touch-btn.active {
+      transform: scale(0.92);
+      background: rgba(249, 115, 22, 0.88);
+      border-color: #fed7aa;
+    }
+
+    .game-btn {
+      background: linear-gradient(135deg, #f97316, #dc2626);
+      border: 2px solid rgba(255, 255, 255, 0.35);
+      box-shadow: 0 8px 24px rgba(234, 88, 12, 0.5), inset 0 1px 0 rgba(255, 255, 255, 0.4);
+      transition: transform 0.14s ease, filter 0.14s ease;
+    }
+
+    .game-btn:hover {
+      transform: translateY(-2px);
+      filter: brightness(1.08);
+    }
+
+    .game-btn:active {
+      transform: translateY(1px) scale(0.98);
+    }
+  </style>
+</head>
+<body>
+  <!-- Canvas principal (WebGL Three.js o Software 3D Fallback) -->
+  <canvas id="game-canvas"></canvas>
+
+  <!-- Línea divisoria de pantalla dividida -->
+  <div id="split-divider" class="split-divider vertical"></div>
+
+  <!-- HUD Superior Central: Erupción / Tiempo -->
+  <div class="fixed top-3 left-1/2 -translate-x-1/2 z-30 flex flex-col items-center gap-1.5 w-[92%] max-w-md pointer-events-none">
+    <div class="hud-glass rounded-2xl px-4 py-2 w-full">
+      <div class="flex items-center justify-between text-xs font-bold tracking-wide text-orange-200 mb-1">
+        <span class="flex items-center gap-1.5">
+          <span class="inline-block w-2.5 h-2.5 rounded-full bg-orange-500 animate-pulse"></span>
+          ERUPCIÓN VOLCÁNICA
+        </span>
+        <span id="timer-label" class="font-mono text-sm text-white">115.0s</span>
+      </div>
+      <div class="w-full h-2.5 rounded-full bg-slate-900/90 overflow-hidden border border-white/10">
+        <div id="danger-bar" class="h-full w-0 rounded-full bg-gradient-to-r from-emerald-400 via-amber-400 to-red-600 transition-all duration-150"></div>
+      </div>
+    </div>
+
+    <!-- Botones rápidos superiores + Badge de motor -->
+    <div class="flex flex-wrap items-center justify-center gap-1.5 pointer-events-auto">
+      <span id="engine-badge" class="hud-glass rounded-xl px-2.5 py-1 text-[10px] font-bold text-emerald-300 border-emerald-400/30">
+        Motor: Iniciando...
+      </span>
+      <button id="toggle-touch-btn" class="hud-glass rounded-xl px-2.5 py-1 text-[10px] font-semibold text-slate-100 hover:bg-slate-800/90 cursor-pointer">
+        📱 Táctil: OFF
+      </button>
+      <button id="restart-top-btn" class="hud-glass rounded-xl px-2.5 py-1 text-[10px] font-semibold text-amber-200 hover:bg-slate-800/90 cursor-pointer">
+        ↻ Reiniciar
+      </button>
+      <button id="diag-btn" class="hud-glass rounded-xl px-2.5 py-1 text-[10px] font-semibold text-sky-200 hover:bg-slate-800/90 cursor-pointer">
+        🩺 Log
+      </button>
+    </div>
+  </div>
+
+  <!-- Panel compacto de diagnóstico -->
+  <div id="diag-panel" class="fixed top-24 left-1/2 -translate-x-1/2 z-40 hidden hud-glass rounded-2xl p-3 w-[92%] max-w-md text-[11px] font-mono text-slate-200">
+    <div class="flex items-center justify-between mb-1.5">
+      <span class="font-bold text-amber-300">Diagnóstico del Motor 3D</span>
+      <button id="diag-close" class="text-slate-400 hover:text-white cursor-pointer">✕</button>
+    </div>
+    <pre id="diag-log" class="max-h-36 overflow-auto whitespace-pre-wrap text-[10px] text-slate-300"></pre>
+  </div>
+
+  <!-- HUD Jugador 1 -->
+  <div class="fixed top-3 left-3 z-20 hud-glass rounded-2xl px-3 py-2 text-white max-w-[44vw] sm:max-w-[230px] pointer-events-none">
+    <div class="flex items-center justify-between gap-2">
+      <span class="text-xs font-black tracking-wider text-sky-400">JUGADOR 1</span>
+      <span id="p1-status" class="text-[10px] font-bold px-1.5 py-0.5 rounded bg-sky-500/20 text-sky-200 border border-sky-400/30">CORRIENDO</span>
+    </div>
+    <div class="mt-1 flex items-center justify-between text-[11px] text-slate-200">
+      <span>Barco:</span>
+      <span id="p1-dist" class="font-mono font-bold text-emerald-300">--m</span>
+    </div>
+    <div class="mt-1 flex items-center justify-between text-[11px] text-slate-200">
+      <span>Sprint (M):</span>
+      <div class="w-16 sm:w-20 h-1.5 rounded-full bg-slate-900 overflow-hidden">
+        <div id="p1-stamina" class="h-full w-full bg-sky-400"></div>
+      </div>
+    </div>
+    <div class="mt-1.5 text-[10px] text-slate-300 leading-tight hidden sm:block">
+      <span class="font-bold text-white">W</span> Saltar · <span class="font-bold text-white">S</span> Agacharse · <span class="font-bold text-white">A/D</span> Girar · <span class="font-bold text-white">M</span> Sprint
+    </div>
+  </div>
+
+  <!-- HUD Jugador 2 -->
+  <div class="fixed top-3 right-3 z-20 hud-glass rounded-2xl px-3 py-2 text-white max-w-[44vw] sm:max-w-[230px] pointer-events-none">
+    <div class="flex items-center justify-between gap-2">
+      <span class="text-xs font-black tracking-wider text-amber-400">JUGADOR 2</span>
+      <span id="p2-status" class="text-[10px] font-bold px-1.5 py-0.5 rounded bg-amber-500/20 text-amber-200 border border-amber-400/30">CORRIENDO</span>
+    </div>
+    <div class="mt-1 flex items-center justify-between text-[11px] text-slate-200">
+      <span>Barco:</span>
+      <span id="p2-dist" class="font-mono font-bold text-emerald-300">--m</span>
+    </div>
+    <div class="mt-1 flex items-center justify-between text-[11px] text-slate-200">
+      <span>Sprint:</span>
+      <div class="w-16 sm:w-20 h-1.5 rounded-full bg-slate-900 overflow-hidden">
+        <div id="p2-stamina" class="h-full w-full bg-amber-400"></div>
+      </div>
+    </div>
+    <div class="mt-1.5 text-[10px] text-slate-300 leading-tight hidden sm:block">
+      <span class="font-bold text-white">↑</span> Saltar · <span class="font-bold text-white">↓</span> Agacharse · <span class="font-bold text-white">←/→</span> Girar
+    </div>
+  </div>
+
+  <!-- Controles Táctiles / Joysticks Virtuales -->
+  <div id="touch-controls" class="fixed inset-x-0 bottom-3 z-30 px-3 hidden justify-between items-end pointer-events-none">
+    <!-- P1 -->
+    <div class="flex items-end gap-2 pointer-events-auto">
+      <div class="grid grid-cols-3 gap-1 w-28 h-24">
+        <div></div>
+        <button data-key="KeyW" class="touch-btn rounded-xl text-white font-bold text-xs flex items-center justify-center">W</button>
+        <div></div>
+        <button data-key="KeyA" class="touch-btn rounded-xl text-white font-bold text-xs flex items-center justify-center">A</button>
+        <button data-key="KeyS" class="touch-btn rounded-xl text-white font-bold text-xs flex items-center justify-center">S</button>
+        <button data-key="KeyD" class="touch-btn rounded-xl text-white font-bold text-xs flex items-center justify-center">D</button>
+      </div>
+      <button data-key="KeyM" class="touch-btn rounded-2xl px-3 h-14 text-sky-200 font-black text-[10px] flex items-center justify-center">M<br/>RUN</button>
+    </div>
+
+    <!-- P2 -->
+    <div class="flex items-end gap-2 pointer-events-auto">
+      <div class="grid grid-cols-3 gap-1 w-28 h-24">
+        <div></div>
+        <button data-key="ArrowUp" class="touch-btn rounded-xl text-white font-bold text-xs flex items-center justify-center">↑</button>
+        <div></div>
+        <button data-key="ArrowLeft" class="touch-btn rounded-xl text-white font-bold text-xs flex items-center justify-center">←</button>
+        <button data-key="ArrowDown" class="touch-btn rounded-xl text-white font-bold text-xs flex items-center justify-center">↓</button>
+        <button data-key="ArrowRight" class="touch-btn rounded-xl text-white font-bold text-xs flex items-center justify-center">→</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Banner de notificación -->
+  <div id="toast-banner" class="fixed bottom-28 left-1/2 -translate-x-1/2 z-30 hud-glass rounded-full px-4 py-1.5 text-xs font-semibold text-amber-200 opacity-0 transition-opacity duration-300 pointer-events-none whitespace-nowrap">
+    ¡Sal de la cabaña y corre hacia el barco!
+  </div>
+
+  <!-- Modal de Inicio / Victoria / Derrota -->
+  <div id="overlay-modal" class="fixed inset-0 z-40 flex items-center justify-center bg-slate-950/75 backdrop-blur-md p-4">
+    <div class="hud-glass rounded-3xl max-w-lg w-full p-6 sm:p-8 text-center text-white border border-orange-400/30">
+      <div class="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-orange-500/20 border border-orange-400/40 text-orange-200 text-xs font-bold mb-3">
+        🌋 PANTALLA DIVIDIDA · 2 JUGADORES
+      </div>
+      <h1 id="modal-title" class="text-2xl sm:text-4xl font-black tracking-tight bg-gradient-to-r from-amber-200 via-orange-400 to-rose-400 bg-clip-text text-transparent">
+        ESCAPE DE LA ISLA
+      </h1>
+      <p id="modal-desc" class="mt-3 text-sm text-slate-200 leading-relaxed">
+        Salgan de la cabaña inicial, crucen la isla volcánica gigante esquivando rocas y suban juntos al barco velero antes de que la erupción lo destruya todo.
+      </p>
+
+      <div class="mt-5 grid grid-cols-2 gap-3 text-left text-xs">
+        <div class="rounded-2xl bg-sky-950/60 border border-sky-400/30 p-3">
+          <div class="font-black text-sky-300 mb-1">JUGADOR 1</div>
+          <div class="text-slate-200 space-y-0.5">
+            <div><span class="font-mono font-bold text-white">W</span> Saltar</div>
+            <div><span class="font-mono font-bold text-white">S</span> Agacharse</div>
+            <div><span class="font-mono font-bold text-white">A / D</span> Girar Izq / Der</div>
+            <div><span class="font-mono font-bold text-white">M</span> Sprint</div>
+          </div>
+        </div>
+        <div class="rounded-2xl bg-amber-950/60 border border-amber-400/30 p-3">
+          <div class="font-black text-amber-300 mb-1">JUGADOR 2</div>
+          <div class="text-slate-200 space-y-0.5">
+            <div><span class="font-mono font-bold text-white">↑</span> Saltar</div>
+            <div><span class="font-mono font-bold text-white">↓</span> Agacharse</div>
+            <div><span class="font-mono font-bold text-white">← / →</span> Girar Izq / Der</div>
+            <div class="text-amber-200/80 italic">Avance automático</div>
+          </div>
+        </div>
+      </div>
+
+      <button id="start-btn" class="game-btn mt-6 w-full py-3.5 rounded-2xl font-black text-base tracking-wide text-white cursor-pointer">
+        ¡COMENZAR ESCAPE!
+      </button>
+    </div>
+  </div>
+
+  <script>
+    (function () {
+      'use strict';
+
+      // --- Diagnóstico ---
+      const diagLogs = [];
+      const diagPanel = document.getElementById('diag-panel');
+      const diagLogEl = document.getElementById('diag-log');
+      const engineBadge = document.getElementById('engine-badge');
+
+      function logDiag(msg) {
+        const line = `[${new Date().toISOString().slice(11, 19)}] ${msg}`;
+        diagLogs.push(line);
+        if (diagLogs.length > 40) diagLogs.shift();
+        diagLogEl.textContent = diagLogs.join('\n');
+      }
+
+      document.getElementById('diag-btn').addEventListener('click', () => {
+        diagPanel.classList.toggle('hidden');
+      });
+      document.getElementById('diag-close').addEventListener('click', () => {
+        diagPanel.classList.add('hidden');
+      });
+
+      // --- Configuración del Mundo ---
+      const CONFIG = {
+        islandRadius: 260,
+        volcanoRadius: 48,
+        volcanoHeight: 72,
+        waterLevel: 0,
+        escapeDuration: 115,
+        treeCount: 720,
+        rockCount: 160,
+        baseSpeed: 22,
+        sprintMultiplier: 1.55,
+        gravity: -35,
+        jumpVelocity: 15,
+        shipPos: { x: 0, y: 0.4, z: -292 },
+        shipBoardRadius: 26,
+        cabinPos: { x: 0, y: 7.5, z: 108 }
+      };
+
+      // --- Estado Global ---
+      const state = {
+        mode: 'menu', // 'menu' | 'playing' | 'won' | 'lost'
+        timeLeft: CONFIG.escapeDuration,
+        elapsed: 0,
+        touchEnabled: false,
+        keys: Object.create(null),
+        toastTimeout: null,
+        engine: 'none', // 'webgl' | 'software'
+        verticalSplit: true
+      };
+
+      const canvas = document.getElementById('game-canvas');
+      const divider = document.getElementById('split-divider');
+      const timerLabel = document.getElementById('timer-label');
+      const dangerBar = document.getElementById('danger-bar');
+      const p1DistEl = document.getElementById('p1-dist');
+      const p2DistEl = document.getElementById('p2-dist');
+      const p1StatusEl = document.getElementById('p1-status');
+      const p2StatusEl = document.getElementById('p2-status');
+      const p1StaminaEl = document.getElementById('p1-stamina');
+      const p2StaminaEl = document.getElementById('p2-stamina');
+      const toastBanner = document.getElementById('toast-banner');
+      const overlayModal = document.getElementById('overlay-modal');
+      const modalTitle = document.getElementById('modal-title');
+      const modalDesc = document.getElementById('modal-desc');
+      const startBtn = document.getElementById('start-btn');
+      const restartTopBtn = document.getElementById('restart-top-btn');
+      const toggleTouchBtn = document.getElementById('toggle-touch-btn');
+      const touchControls = document.getElementById('touch-controls');
+
+      function showToast(msg, duration = 2400) {
+        toastBanner.textContent = msg;
+        toastBanner.style.opacity = '1';
+        clearTimeout(state.toastTimeout);
+        state.toastTimeout = setTimeout(() => {
+          toastBanner.style.opacity = '0';
+        }, duration);
+      }
+
+      // --- Terreno Procedural ---
+      function smoothstep(edge0, edge1, x) {
+        const t = Math.max(0, Math.min(1, (x - edge0) / (edge1 - edge0)));
+        return t * t * (3 - 2 * t);
+      }
+
+      function getTerrainHeight(x, z) {
+        const dist = Math.hypot(x, z);
+        const angle = Math.atan2(z, x);
+        const islandFactor = Math.max(0, 1 - Math.pow(dist / CONFIG.islandRadius, 2.35));
+        const rolling =
+          Math.sin(x * 0.03) * Math.cos(z * 0.03) * 5.2 +
+          Math.sin(x * 0.07 + angle * 2) * 1.7;
+
+        let h = -8 + islandFactor * 26 + rolling * islandFactor;
+
+        const cabinDist = Math.hypot(x - CONFIG.cabinPos.x, z - CONFIG.cabinPos.z);
+        if (cabinDist < 28) {
+          const blend = smoothstep(10, 28, cabinDist);
+          h = 7.5 * (1 - blend) + h * blend;
+        }
+
+        if (dist < CONFIG.volcanoRadius * 1.85) {
+          const t = Math.max(0, 1 - dist / (CONFIG.volcanoRadius * 1.85));
+          const cone = Math.pow(t, 1.45) * CONFIG.volcanoHeight;
+          const craterDist = dist / 14;
+          const craterDip = Math.exp(-craterDist * craterDist) * 24;
+          h = Math.max(h, cone - craterDip + 4);
+        }
+        return h;
+      }
+
+      // --- Obstáculos (Árboles y Rocas) ---
+      const obstacles = [];
+      function buildObstaclesData() {
+        obstacles.length = 0;
+        let seed = 1337;
+        const rand = () => {
+          seed = (seed * 16807) % 2147483647;
+          return (seed - 1) / 2147483646;
+        };
+
+        for (let i = 0; i < CONFIG.treeCount * 2 && obstacles.length < CONFIG.treeCount; i++) {
+          const r = 48 + Math.sqrt(rand()) * (CONFIG.islandRadius - 62);
+          const theta = rand() * Math.PI * 2;
+          const x = Math.cos(theta) * r;
+          const z = Math.sin(theta) * r;
+          const y = getTerrainHeight(x, z);
+
+          if (Math.hypot(x - CONFIG.cabinPos.x, z - CONFIG.cabinPos.z) < 20) continue;
+          if (Math.abs(x) < 15 && z < CONFIG.cabinPos.z && z > -220) continue;
+          if (y < 2.8 || y > 40) continue;
+
+          const scale = 0.75 + rand() * 1.15;
+          obstacles.push({ type: 'tree', x, y, z, scale, radius: 1.45 * scale });
+        }
+
+        let rocksAdded = 0;
+        for (let i = 0; i < CONFIG.rockCount * 2 && rocksAdded < CONFIG.rockCount; i++) {
+          const r = 36 + rand() * (CONFIG.islandRadius - 42);
+          const theta = rand() * Math.PI * 2;
+          const x = Math.cos(theta) * r;
+          const z = Math.sin(theta) * r;
+          const y = getTerrainHeight(x, z);
+          if (Math.hypot(x - CONFIG.cabinPos.x, z - CONFIG.cabinPos.z) < 18) continue;
+          if (y < -2) continue;
+          const scale = 0.65 + rand() * 1.65;
+          obstacles.push({ type: 'rock', x, y, z, scale, radius: 1.8 * scale });
+          rocksAdded++;
+        }
+      }
+      buildObstaclesData();
+
+      // --- Jugadores ---
+      function makePlayerState(offsetX) {
+        const y = getTerrainHeight(CONFIG.cabinPos.x + offsetX, CONFIG.cabinPos.z + 1.5) + 1;
+        return {
+          x: CONFIG.cabinPos.x + offsetX,
+          y,
+          z: CONFIG.cabinPos.z + 1.5,
+          yaw: Math.PI,
+          vy: 0,
+          grounded: false,
+          crouching: false,
+          stamina: 100,
+          boarded: false,
+          hitCooldown: 0
+        };
+      }
+
+      const player1 = makePlayerState(-2.2);
+      const player2 = makePlayerState(2.2);
+
+      // --- Rocas Cayendo ---
+      const fallingRocks = Array.from({ length: 22 }, (_, i) => ({
+        x: 0, y: -200, z: 0, vy: 0, active: false, timer: i * 0.45
+      }));
+
+      // --- Partículas de Erupción ---
+      const eruptionParticles = Array.from({ length: 110 }, (_, i) => {
+        const isLava = i < 38;
+        const angle = Math.random() * Math.PI * 2;
+        const rad = Math.random() * 9;
+        return {
+          isLava,
+          x: Math.cos(angle) * rad,
+          y: CONFIG.volcanoHeight + Math.random() * 25,
+          z: Math.sin(angle) * rad,
+          vx: Math.cos(angle) * (isLava ? 18 : 5),
+          vy: isLava ? 26 : 14,
+          vz: Math.sin(angle) * (isLava ? 18 : 5),
+          life: Math.random() * 3,
+          maxLife: isLava ? 3.8 : 5.5,
+          scale: isLava ? 1.0 : 2.4
+        };
+      });
+
+      // --- Cargador Secuencial de Three.js con Timeout ---
+      const THREE_CDNS = [
+        'https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js',
+        'https://cdn.jsdelivr.net/npm/three@0.128.0/build/three.min.js',
+        'https://unpkg.com/three@0.128.0/build/three.min.js'
+      ];
+
+      function loadScriptWithTimeout(url, timeoutMs = 3500) {
+        return new Promise((resolve, reject) => {
+          const script = document.createElement('script');
+          script.src = url;
+          script.async = true;
+          let done = false;
+
+          const timer = setTimeout(() => {
+            if (done) return;
+            done = true;
+            script.remove();
+            reject(new Error(`Timeout cargando ${url}`));
+          }, timeoutMs);
+
+          script.onload = () => {
+            if (done) return;
+            done = true;
+            clearTimeout(timer);
+            if (window.THREE) resolve(window.THREE);
+            else reject(new Error(`THREE no definido en ${url}`));
+          };
+
+          script.onerror = () => {
+            if (done) return;
+            done = true;
+            clearTimeout(timer);
+            reject(new Error(`Error de red en ${url}`));
+          };
+
+          document.head.appendChild(script);
+        });
+      }
+
+      async function loadThreeSequential() {
+        for (const url of THREE_CDNS) {
+          try {
+            logDiag(`Intentando Three.js desde: ${url}`);
+            await loadScriptWithTimeout(url, 3500);
+            logDiag(`Three.js cargado OK desde: ${url}`);
+            return true;
+          } catch (err) {
+            logDiag(err.message);
+          }
+        }
+        return false;
+      }
+
+      function hasWebGLSupport() {
+        try {
+          const testCanvas = document.createElement('canvas');
+          const gl = testCanvas.getContext('webgl2') || testCanvas.getContext('webgl') || testCanvas.getContext('experimental-webgl');
+          return Boolean(gl);
+        } catch (e) {
+          return false;
+        }
+      }
+
+      // --- Adaptadores de Renderizado ---
+      let webglCtx = null;
+      let softwareCtx = null;
+
+      function initWebGLRenderer() {
+        const THREE = window.THREE;
+        const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance' });
+        renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+        renderer.setScissorTest(true);
+        renderer.shadowMap.enabled = true;
+        renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+        renderer.toneMapping = THREE.ACESFilmicToneMapping;
+        renderer.toneMappingExposure = 1.08;
+
+        const scene = new THREE.Scene();
+        scene.background = new THREE.Color(0x1b3347);
+        scene.fog = new THREE.FogExp2(0x283a47, 0.0019);
+
+        const cam1 = new THREE.PerspectiveCamera(62, 1, 0.4, 1100);
+        const cam2 = new THREE.PerspectiveCamera(62, 1, 0.4, 1100);
+
+        scene.add(new THREE.HemisphereLight(0x9fd8ff, 0x2d4a22, 0.95));
+        const dirLight = new THREE.DirectionalLight(0xfff1d6, 1.55);
+        dirLight.position.set(170, 230, 130);
+        dirLight.castShadow = true;
+        dirLight.shadow.mapSize.set(2048, 2048);
+        const d = 290;
+        dirLight.shadow.camera.left = -d;
+        dirLight.shadow.camera.right = d;
+        dirLight.shadow.camera.top = d;
+        dirLight.shadow.camera.bottom = -d;
+        scene.add(dirLight);
+
+        const lavaLight = new THREE.PointLight(0xff5500, 5, 200, 1.4);
+        lavaLight.position.set(0, CONFIG.volcanoHeight + 4, 0);
+        scene.add(lavaLight);
+
+        // Terreno
+        const terrainSize = CONFIG.islandRadius * 2.4;
+        const terrainGeo = new THREE.PlaneGeometry(terrainSize, terrainSize, 150, 150);
+        terrainGeo.rotateX(-Math.PI / 2);
+        const pos = terrainGeo.attributes.position;
+        const colors = new Float32Array(pos.count * 3);
+        const cSand = new THREE.Color(0xdcc48e);
+        const cGrass = new THREE.Color(0x2d7a32);
+        const cLush = new THREE.Color(0x1f5c28);
+        const cAsh = new THREE.Color(0x3f3735);
+        const cLava = new THREE.Color(0xff4500);
+        const tmp = new THREE.Color();
+
+        for (let i = 0; i < pos.count; i++) {
+          const x = pos.getX(i);
+          const z = pos.getZ(i);
+          const y = getTerrainHeight(x, z);
+          pos.setY(i, y);
+          const dist = Math.hypot(x, z);
+          if (y < 2.1) tmp.copy(cSand);
+          else if (dist < 22 && y > CONFIG.volcanoHeight - 25) tmp.copy(cLava);
+          else if (y > 28) tmp.copy(cLush).lerp(cAsh, Math.min(1, (y - 28) / 22));
+          else tmp.copy(cGrass).lerp(cLush, 0.5 + 0.5 * Math.sin(x * 0.08) * Math.cos(z * 0.08));
+          colors[i * 3] = tmp.r;
+          colors[i * 3 + 1] = tmp.g;
+          colors[i * 3 + 2] = tmp.b;
+        }
+        terrainGeo.setAttribute('color', new THREE.BufferAttribute(colors, 3));
+        terrainGeo.computeVertexNormals();
+        const terrain = new THREE.Mesh(
+          terrainGeo,
+          new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.92, flatShading: true })
+        );
+        terrain.receiveShadow = true;
+        scene.add(terrain);
+
+        // Océano
+        const ocean = new THREE.Mesh(
+          new THREE.PlaneGeometry(2600, 2600),
+          new THREE.MeshStandardMaterial({ color: 0x0b5c7a, roughness: 0.25, metalness: 0.65, transparent: true, opacity: 0.88 })
+        );
+        ocean.rotation.x = -Math.PI / 2;
+        scene.add(ocean);
+
+        // Árboles y rocas instanciados
+        const trees = obstacles.filter(o => o.type === 'tree');
+        const rocks = obstacles.filter(o => o.type === 'rock');
+
+        const trunkMesh = new THREE.InstancedMesh(
+          new THREE.CylinderGeometry(0.45, 0.8, 4.5, 6),
+          new THREE.MeshStandardMaterial({ color: 0x5c3a21, roughness: 0.95 }),
+          trees.length
+        );
+        const crownMesh = new THREE.InstancedMesh(
+          new THREE.ConeGeometry(3.4, 9.5, 7),
+          new THREE.MeshStandardMaterial({ color: 0x227731, roughness: 0.85, flatShading: true }),
+          trees.length
+        );
+        const dummy = new THREE.Object3D();
+        trees.forEach((t, i) => {
+          dummy.position.set(t.x, t.y + 1.8 * t.scale, t.z);
+          dummy.rotation.set(0, i * 0.7, 0);
+          dummy.scale.setScalar(t.scale);
+          dummy.updateMatrix();
+          trunkMesh.setMatrixAt(i, dummy.matrix);
+
+          dummy.position.set(t.x, t.y + 6.4 * t.scale, t.z);
+          dummy.scale.set(t.scale * 1.1, t.scale * 1.15, t.scale * 1.1);
+          dummy.updateMatrix();
+          crownMesh.setMatrixAt(i, dummy.matrix);
+        });
+        scene.add(trunkMesh, crownMesh);
+
+        const rockMesh = new THREE.InstancedMesh(
+          new THREE.DodecahedronGeometry(2.4, 0),
+          new THREE.MeshStandardMaterial({ color: 0x646b73, roughness: 0.9, flatShading: true }),
+          rocks.length
+        );
+        rocks.forEach((r, i) => {
+          dummy.position.set(r.x, r.y + 0.6 * r.scale, r.z);
+          dummy.rotation.set(i, i * 0.5, 0);
+          dummy.scale.set(r.scale * 1.2, r.scale * 0.75, r.scale);
+          dummy.updateMatrix();
+          rockMesh.setMatrixAt(i, dummy.matrix);
+        });
+        scene.add(rockMesh);
+
+        // Cabaña
+        const cabin = new THREE.Group();
+        cabin.position.set(CONFIG.cabinPos.x, getTerrainHeight(CONFIG.cabinPos.x, CONFIG.cabinPos.z), CONFIG.cabinPos.z);
+        const wallMat = new THREE.MeshStandardMaterial({ color: 0x8b5a2b, roughness: 0.9 });
+        const floor = new THREE.Mesh(new THREE.BoxGeometry(11, 0.5, 11), wallMat);
+        floor.position.y = 0.25;
+        const back = new THREE.Mesh(new THREE.BoxGeometry(11, 4.6, 0.6), wallMat);
+        back.position.set(0, 2.5, 5.2);
+        const left = new THREE.Mesh(new THREE.BoxGeometry(0.6, 4.6, 11), wallMat);
+        left.position.set(-5.2, 2.5, 0);
+        const right = new THREE.Mesh(new THREE.BoxGeometry(0.6, 4.6, 11), wallMat);
+        right.position.set(5.2, 2.5, 0);
+        const roof = new THREE.Mesh(new THREE.ConeGeometry(9.2, 4.2, 4), new THREE.MeshStandardMaterial({ color: 0x5c2d16 }));
+        roof.position.y = 6.7;
+        roof.rotation.y = Math.PI / 4;
+        cabin.add(floor, back, left, right, roof);
+        scene.add(cabin);
+
+        // Barco
+        const ship = new THREE.Group();
+        ship.position.set(CONFIG.shipPos.x, CONFIG.shipPos.y, CONFIG.shipPos.z);
+        const hull = new THREE.Mesh(new THREE.BoxGeometry(16, 7.5, 44), new THREE.MeshStandardMaterial({ color: 0x3b1f12 }));
+        hull.position.y = 2.5;
+        const sail = new THREE.Mesh(new THREE.PlaneGeometry(18, 22), new THREE.MeshStandardMaterial({ color: 0xf8fafc, side: THREE.DoubleSide }));
+        sail.position.set(0, 22, -9);
+        const beacon = new THREE.Mesh(new THREE.SphereGeometry(2.4, 12, 12), new THREE.MeshBasicMaterial({ color: 0x34d399 }));
+        beacon.position.set(0, 42, -9);
+        ship.add(hull, sail, beacon);
+        scene.add(ship);
+
+        // Jugadores
+        function makePlayerMesh(color) {
+          const g = new THREE.Group();
+          const body = new THREE.Mesh(new THREE.BoxGeometry(1.3, 2.2, 0.9), new THREE.MeshStandardMaterial({ color }));
+          body.position.y = 1.6;
+          const head = new THREE.Mesh(new THREE.BoxGeometry(1.1, 1.1, 1.1), new THREE.MeshStandardMaterial({ color: 0xfde68a }));
+          head.position.y = 3.35;
+          g.add(body, head);
+          scene.add(g);
+          return { g, body };
+        }
+        const p1Mesh = makePlayerMesh(0x0ea5e9);
+        const p2Mesh = makePlayerMesh(0xf59e0b);
+
+        // Partículas y rocas cayendo
+        const pGeo = new THREE.DodecahedronGeometry(1.7, 0);
+        const smokeMat = new THREE.MeshBasicMaterial({ color: 0x334155, transparent: true, opacity: 0.72 });
+        const lavaMat = new THREE.MeshBasicMaterial({ color: 0xff6a00 });
+        const particleMeshes = eruptionParticles.map(p => {
+          const m = new THREE.Mesh(pGeo, p.isLava ? lavaMat : smokeMat);
+          scene.add(m);
+          return m;
+        });
+
+        const rockFallGeo = new THREE.DodecahedronGeometry(2.1, 0);
+        const rockFallMat = new THREE.MeshStandardMaterial({ color: 0x3b2318, emissive: 0x5c1900 });
+        const rockFallMeshes = fallingRocks.map(() => {
+          const m = new THREE.Mesh(rockFallGeo, rockFallMat);
+          scene.add(m);
+          return m;
+        });
+
+        function updateCam(cam, p) {
+          const bx = Math.sin(p.yaw) * 11;
+          const bz = Math.cos(p.yaw) * 11;
+          cam.position.lerp(new THREE.Vector3(p.x - bx, p.y + 6.4, p.z - bz), 0.14);
+          cam.lookAt(p.x + Math.sin(p.yaw) * 8, p.y + 2.4, p.z + Math.cos(p.yaw) * 8);
+        }
+
+        return {
+          resize(w, h) {
+            renderer.setSize(w, h, false);
+          },
+          render(dt) {
+            ship.position.y = CONFIG.shipPos.y + Math.sin(state.elapsed * 1.5) * 0.45;
+            lavaLight.intensity = 4.5 + Math.sin(state.elapsed * 9) * 1.8;
+
+            p1Mesh.g.position.set(player1.x, player1.y, player1.z);
+            p1Mesh.g.rotation.y = player1.yaw;
+            p1Mesh.body.scale.y = player1.crouching ? 0.55 : 1;
+
+            p2Mesh.g.position.set(player2.x, player2.y, player2.z);
+            p2Mesh.g.rotation.y = player2.yaw;
+            p2Mesh.body.scale.y = player2.crouching ? 0.55 : 1;
+
+            eruptionParticles.forEach((p, i) => {
+              particleMeshes[i].position.set(p.x, p.y, p.z);
+              particleMeshes[i].scale.setScalar(p.scale);
+            });
+
+            fallingRocks.forEach((r, i) => {
+              rockFallMeshes[i].position.set(r.x, r.y, r.z);
+            });
+
+            if (state.mode === 'playing') {
+              updateCam(cam1, player1);
+              updateCam(cam2, player2);
+            } else {
+              const a = state.elapsed * 0.12;
+              cam1.position.set(Math.cos(a) * 165, 92, Math.sin(a) * 165);
+              cam1.lookAt(0, 18, -40);
+              cam2.position.copy(cam1.position);
+              cam2.lookAt(0, 18, -40);
+            }
+
+            const w = canvas.width;
+            const h = canvas.height;
+
+            if (state.verticalSplit) {
+              const halfW = Math.floor(w / 2);
+              cam1.aspect = Math.max(0.1, halfW / h);
+              cam1.updateProjectionMatrix();
+              renderer.setViewport(0, 0, halfW, h);
+              renderer.setScissor(0, 0, halfW, h);
+              renderer.render(scene, cam1);
+
+              const rightW = w - halfW;
+              cam2.aspect = Math.max(0.1, rightW / h);
+              cam2.updateProjectionMatrix();
+              renderer.setViewport(halfW, 0, rightW, h);
+              renderer.setScissor(halfW, 0, rightW, h);
+              renderer.render(scene, cam2);
+            } else {
+              const halfH = Math.floor(h / 2);
+              cam1.aspect = Math.max(0.1, w / halfH);
+              cam1.updateProjectionMatrix();
+              renderer.setViewport(0, halfH, w, halfH);
+              renderer.setScissor(0, halfH, w, halfH);
+              renderer.render(scene, cam1);
+
+              cam2.aspect = Math.max(0.1, w / halfH);
+              cam2.updateProjectionMatrix();
+              renderer.setViewport(0, 0, w, halfH);
+              renderer.setScissor(0, 0, w, halfH);
+              renderer.render(scene, cam2);
+            }
+          }
+        };
+      }
+
+      // --- Software 3D Rasterizer Fallback (Canvas 2D + Proyección Perspectiva + Z-Sort) ---
+      function initSoftwareRenderer() {
+        const ctx = canvas.getContext('2d');
+        const sampledTrees = obstacles.filter(o => o.type === 'tree').filter((_, i) => i % 3 === 0);
+        const sampledRocks = obstacles.filter(o => o.type === 'rock').filter((_, i) => i % 3 === 0);
+
+        function project(wx, wy, wz, cam, vw, vh) {
+          const dx = wx - cam.x;
+          const dy = wy - cam.y;
+          const dz = wz - cam.z;
+
+          const cosY = Math.cos(-cam.yaw);
+          const sinY = Math.sin(-cam.yaw);
+          const rx = dx * cosY - dz * sinY;
+          const rz = dx * sinY + dz * cosY;
+
+          if (rz <= 1.2) return null;
+          const fov = Math.min(vw, vh) * 0.78;
+          const sx = vw * 0.5 + (rx / rz) * fov;
+          const sy = vh * 0.56 - ((dy - 1.5) / rz) * fov;
+          return { x: sx, y: sy, z: rz, scale: fov / rz };
+        }
+
+        function renderViewport(vx, vy, vw, vh, p) {
+          ctx.save();
+          ctx.beginPath();
+          ctx.rect(vx, vy, vw, vh);
+          ctx.clip();
+
+          // Cielo + océano
+          const sky = ctx.createLinearGradient(0, vy, 0, vy + vh);
+          sky.addColorStop(0, '#162b3d');
+          sky.addColorStop(0.52, '#3b5261');
+          sky.addColorStop(0.53, '#0b5c7a');
+          sky.addColorStop(1, '#062c3d');
+          ctx.fillStyle = sky;
+          ctx.fillRect(vx, vy, vw, vh);
+
+          const cam = {
+            x: p.x - Math.sin(p.yaw) * 12,
+            y: p.y + 6.5,
+            z: p.z - Math.cos(p.yaw) * 12,
+            yaw: p.yaw
+          };
+
+          const drawList = [];
+
+          // Volcán
+          const vProj = project(0, CONFIG.volcanoHeight * 0.55, 0, cam, vw, vh);
+          if (vProj) {
+            drawList.push({ z: vProj.z, draw: () => {
+              const r = Math.min(260, vProj.scale * 42);
+              ctx.fillStyle = '#3b3230';
+              ctx.beginPath();
+              ctx.moveTo(vx + vProj.x - r, vy + vh);
+              ctx.lineTo(vx + vProj.x - r * 0.25, vy + vProj.y - r * 0.35);
+              ctx.lineTo(vx + vProj.x + r * 0.25, vy + vProj.y - r * 0.35);
+              ctx.lineTo(vx + vProj.x + r, vy + vh);
+              ctx.closePath();
+              ctx.fill();
+              ctx.fillStyle = '#ff5a00';
+              ctx.beginPath();
+              ctx.ellipse(vx + vProj.x, vy + vProj.y - r * 0.35, r * 0.24, r * 0.08, 0, 0, Math.PI * 2);
+              ctx.fill();
+            }});
+          }
+
+          // Barco
+          const sProj = project(CONFIG.shipPos.x, 8, CONFIG.shipPos.z, cam, vw, vh);
+          if (sProj) {
+            drawList.push({ z: sProj.z, draw: () => {
+              const w = Math.max(12, sProj.scale * 16);
+              const h = Math.max(18, sProj.scale * 24);
+              ctx.fillStyle = '#3b1f12';
+              ctx.fillRect(vx + sProj.x - w * 0.5, vy + sProj.y, w, h * 0.35);
+              ctx.fillStyle = '#f8fafc';
+              ctx.fillRect(vx + sProj.x - w * 0.45, vy + sProj.y - h * 0.75, w * 0.9, h * 0.75);
+              ctx.fillStyle = '#34d399';
+              ctx.beginPath();
+              ctx.arc(vx + sProj.x, vy + sProj.y - h * 0.95, Math.max(4, sProj.scale * 2.5), 0, Math.PI * 2);
+              ctx.fill();
+            }});
+          }
+
+          // Cabaña
+          const cProj = project(CONFIG.cabinPos.x, CONFIG.cabinPos.y, CONFIG.cabinPos.z, cam, vw, vh);
+          if (cProj) {
+            drawList.push({ z: cProj.z, draw: () => {
+              const s = Math.max(8, cProj.scale * 7);
+              ctx.fillStyle = '#8b5a2b';
+              ctx.fillRect(vx + cProj.x - s * 0.6, vy + cProj.y - s * 0.4, s * 1.2, s * 0.8);
+              ctx.fillStyle = '#5c2d16';
+              ctx.beginPath();
+              ctx.moveTo(vx + cProj.x - s * 0.8, vy + cProj.y - s * 0.4);
+              ctx.lineTo(vx + cProj.x, vy + cProj.y - s * 1.0);
+              ctx.lineTo(vx + cProj.x + s * 0.8, vy + cProj.y - s * 0.4);
+              ctx.fill();
+            }});
+          }
+
+          // Árboles cercanos
+          for (let i = 0; i < sampledTrees.length; i++) {
+            const t = sampledTrees[i];
+            if (Math.hypot(t.x - cam.x, t.z - cam.z) > 220) continue;
+            const pr = project(t.x, t.y + 4, t.z, cam, vw, vh);
+            if (!pr) continue;
+            drawList.push({ z: pr.z, draw: () => {
+              const r = Math.max(3, pr.scale * 3.6 * t.scale);
+              ctx.fillStyle = '#5c3a21';
+              ctx.fillRect(vx + pr.x - r * 0.18, vy + pr.y, r * 0.36, r * 0.9);
+              ctx.fillStyle = '#227731';
+              ctx.beginPath();
+              ctx.arc(vx + pr.x, vy + pr.y - r * 0.3, r, 0, Math.PI * 2);
+              ctx.fill();
+            }});
+          }
+
+          // Rocas cercanas
+          for (let i = 0; i < sampledRocks.length; i++) {
+            const rObj = sampledRocks[i];
+            if (Math.hypot(rObj.x - cam.x, rObj.z - cam.z) > 200) continue;
+            const pr = project(rObj.x, rObj.y + 1, rObj.z, cam, vw, vh);
+            if (!pr) continue;
+            drawList.push({ z: pr.z, draw: () => {
+              const rad = Math.max(3, pr.scale * 2.2 * rObj.scale);
+              ctx.fillStyle = '#646b73';
+              ctx.beginPath();
+              ctx.arc(vx + pr.x, vy + pr.y, rad, 0, Math.PI * 2);
+              ctx.fill();
+            }});
+          }
+
+          // Partículas de erupción
+          for (let i = 0; i < eruptionParticles.length; i += 2) {
+            const pt = eruptionParticles[i];
+            const pr = project(pt.x, pt.y, pt.z, cam, vw, vh);
+            if (!pr) continue;
+            drawList.push({ z: pr.z, draw: () => {
+              ctx.fillStyle = pt.isLava ? '#ff6a00' : 'rgba(71,85,105,0.65)';
+              ctx.beginPath();
+              ctx.arc(vx + pr.x, vy + pr.y, Math.max(2, pr.scale * pt.scale), 0, Math.PI * 2);
+              ctx.fill();
+            }});
+          }
+
+          // Jugadores
+          [
+            { pl: player1, color: '#0ea5e9' },
+            { pl: player2, color: '#f59e0b' }
+          ].forEach(({ pl, color }) => {
+            const pr = project(pl.x, pl.y + 1.5, pl.z, cam, vw, vh);
+            if (!pr) return;
+            drawList.push({ z: pr.z, draw: () => {
+              const h = Math.max(8, pr.scale * (pl.crouching ? 1.8 : 3.2));
+              const w = Math.max(5, pr.scale * 1.4);
+              ctx.fillStyle = color;
+              ctx.fillRect(vx + pr.x - w * 0.5, vy + pr.y - h * 0.5, w, h);
+            }});
+          });
+
+          drawList.sort((a, b) => b.z - a.z);
+          for (let i = 0; i < drawList.length; i++) drawList[i].draw();
+
+          ctx.restore();
+        }
+
+        return {
+          resize(w, h) {
+            canvas.width = w;
+            canvas.height = h;
+          },
+          render() {
+            const w = canvas.width;
+            const h = canvas.height;
+            if (state.verticalSplit) {
+              const halfW = Math.floor(w / 2);
+              renderViewport(0, 0, halfW, h, player1);
+              renderViewport(halfW, 0, w - halfW, h, player2);
+            } else {
+              const halfH = Math.floor(h / 2);
+              renderViewport(0, 0, w, halfH, player1);
+              renderViewport(0, halfH, w, h - halfH, player2);
+            }
+          }
+        };
+      }
+
+      // --- Lógica de Juego ---
+      function resetGame() {
+        state.timeLeft = CONFIG.escapeDuration;
+        state.elapsed = 0;
+        state.mode = 'playing';
+
+        Object.assign(player1, makePlayerState(-2.2));
+        Object.assign(player2, makePlayerState(2.2));
+
+        fallingRocks.forEach((r, i) => {
+          r.active = false;
+          r.y = -200;
+          r.timer = i * 0.4;
+        });
+
+        overlayModal.classList.add('hidden');
+        showToast('¡Salgan de la cabaña y corran hacia el barco!');
+      }
+
+      function finishGame(won, title, desc) {
+        if (state.mode === 'won' || state.mode === 'lost') return;
+        state.mode = won ? 'won' : 'lost';
+        modalTitle.textContent = title;
+        modalDesc.textContent = desc;
+        startBtn.textContent = 'JUGAR DE NUEVO';
+        overlayModal.classList.remove('hidden');
+      }
+
+      function updatePlayer(p, isP1, dt) {
+        if (p.boarded) {
+          p.x += (CONFIG.shipPos.x + (isP1 ? -3.5 : 3.5) - p.x) * Math.min(1, dt * 3);
+          p.z += (CONFIG.shipPos.z - p.z) * Math.min(1, dt * 3);
+          p.y = 7.6;
+          return;
+        }
+
+        p.hitCooldown = Math.max(0, p.hitCooldown - dt);
+
+        const turnLeft = isP1 ? state.keys['KeyA'] : state.keys['ArrowLeft'];
+        const turnRight = isP1 ? state.keys['KeyD'] : state.keys['ArrowRight'];
+        const jump = isP1 ? state.keys['KeyW'] : state.keys['ArrowUp'];
+        const crouch = isP1 ? state.keys['KeyS'] : state.keys['ArrowDown'];
+        const sprint = isP1 ? state.keys['KeyM'] : (state.keys['ShiftRight'] || state.keys['ShiftLeft']);
+
+        const turnSpeed = 2.25;
+        if (turnLeft) p.yaw += turnSpeed * dt;
+        if (turnRight) p.yaw -= turnSpeed * dt;
+
+        p.crouching = Boolean(crouch);
+        let speedMult = p.crouching ? 0.62 : 1.0;
+        if (sprint && p.stamina > 4 && !p.crouching) {
+          speedMult = CONFIG.sprintMultiplier;
+          p.stamina = Math.max(0, p.stamina - 36 * dt);
+        } else {
+          p.stamina = Math.min(100, p.stamina + 20 * dt);
+        }
+
+        const nextX = p.x + Math.sin(p.yaw) * CONFIG.baseSpeed * speedMult * dt;
+        const nextZ = p.z + Math.cos(p.yaw) * CONFIG.baseSpeed * speedMult * dt;
+
+        let blocked = false;
+        for (let i = 0; i < obstacles.length; i++) {
+          const obs = obstacles[i];
+          const dx = nextX - obs.x;
+          const dz = nextZ - obs.z;
+          const minDist = obs.radius + 0.9;
+          if (dx * dx + dz * dz < minDist * minDist) {
+            blocked = true;
+            break;
+          }
+        }
+
+        if (!blocked && Math.hypot(nextX, nextZ) > 13) {
+          p.x = nextX;
+          p.z = nextZ;
+        }
+
+        const groundY = Math.max(CONFIG.waterLevel - 0.5, getTerrainHeight(p.x, p.z));
+        if (jump && p.grounded) {
+          p.vy = CONFIG.jumpVelocity;
+          p.grounded = false;
+        }
+
+        p.vy += CONFIG.gravity * dt;
+        p.y += p.vy * dt;
+        if (p.y <= groundY) {
+          p.y = groundY;
+          p.vy = 0;
+          p.grounded = true;
+        }
+
+        const distShip = Math.hypot(p.x - CONFIG.shipPos.x, p.z - CONFIG.shipPos.z);
+        if (distShip < CONFIG.shipBoardRadius) {
+          p.boarded = true;
+          showToast(isP1 ? '¡Jugador 1 subió al barco!' : '¡Jugador 2 subió al barco!');
+        }
+      }
+
+      function updateHazards(dt) {
+        for (let i = 0; i < eruptionParticles.length; i++) {
+          const pt = eruptionParticles[i];
+          pt.life += dt;
+          pt.x += pt.vx * dt;
+          pt.y += pt.vy * dt;
+          pt.z += pt.vz * dt;
+          if (pt.isLava) pt.vy -= 18 * dt;
+          else pt.scale = Math.min(5.5, pt.scale + 0.45 * dt);
+
+          if (pt.life >= pt.maxLife) {
+            const a = Math.random() * Math.PI * 2;
+            const rad = Math.random() * 9;
+            pt.x = Math.cos(a) * rad;
+            pt.y = CONFIG.volcanoHeight + 1;
+            pt.z = Math.sin(a) * rad;
+            pt.vx = Math.cos(a) * (pt.isLava ? 18 + Math.random() * 20 : 4 + Math.random() * 7);
+            pt.vy = pt.isLava ? 26 + Math.random() * 22 : 12 + Math.random() * 12;
+            pt.vz = Math.sin(a) * (pt.isLava ? 18 + Math.random() * 20 : 4 + Math.random() * 7);
+            pt.life = 0;
+            pt.scale = pt.isLava ? 1.0 : 2.1;
+          }
+        }
+
+        const dangerRatio = 1 - state.timeLeft / CONFIG.escapeDuration;
+        for (let i = 0; i < fallingRocks.length; i++) {
+          const r = fallingRocks[i];
+          if (!r.active) {
+            r.timer -= dt * (0.7 + dangerRatio * 1.5);
+            if (r.timer <= 0 && state.mode === 'playing') {
+              const target = i % 2 === 0 ? player1 : player2;
+              if (!target.boarded) {
+                r.active = true;
+                r.x = target.x + (Math.random() - 0.5) * 34;
+                r.y = target.y + 44 + Math.random() * 16;
+                r.z = target.z + (Math.random() - 0.5) * 34;
+                r.vy = -25 - Math.random() * 12;
+              }
+              r.timer = 2.2 + Math.random() * 3.2;
+            }
+          } else {
+            r.y += r.vy * dt;
+            const g = getTerrainHeight(r.x, r.z);
+            if (r.y <= g) {
+              r.active = false;
+              r.y = -200;
+            } else {
+              [player1, player2].forEach((pl) => {
+                if (pl.boarded || pl.hitCooldown > 0) return;
+                const d = Math.hypot(pl.x - r.x, pl.y - r.y, pl.z - r.z);
+                if (d < (pl.crouching ? 1.8 : 3.1)) {
+                  pl.hitCooldown = 1.4;
+                  pl.stamina = Math.max(0, pl.stamina - 35);
+                  showToast('¡Roca volcánica! Agáchate (S / ↓).');
+                }
+              });
+            }
+          }
+        }
+      }
+
+      // --- Controles ---
+      window.addEventListener('keydown', (e) => {
+        state.keys[e.code] = true;
+        if (['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Space'].includes(e.code)) {
+          e.preventDefault();
+        }
+      });
+      window.addEventListener('keyup', (e) => {
+        state.keys[e.code] = false;
+      });
+
+      toggleTouchBtn.addEventListener('click', () => {
+        state.touchEnabled = !state.touchEnabled;
+        touchControls.classList.toggle('hidden', !state.touchEnabled);
+        touchControls.classList.toggle('flex', state.touchEnabled);
+        toggleTouchBtn.textContent = `📱 Táctil: ${state.touchEnabled ? 'ON' : 'OFF'}`;
+      });
+
+      document.querySelectorAll('.touch-btn').forEach((btn) => {
+        const code = btn.dataset.key;
+        const down = (ev) => { ev.preventDefault(); state.keys[code] = true; btn.classList.add('active'); };
+        const up = (ev) => { ev.preventDefault(); state.keys[code] = false; btn.classList.remove('active'); };
+        btn.addEventListener('pointerdown', down);
+        btn.addEventListener('pointerup', up);
+        btn.addEventListener('pointerleave', up);
+        btn.addEventListener('pointercancel', up);
+      });
+
+      startBtn.addEventListener('click', resetGame);
+      restartTopBtn.addEventListener('click', resetGame);
+
+      // --- Arranque Robusto ---
+      async function boot() {
+        const webglOk = hasWebGLSupport();
+        let activeRenderer = null;
+
+        if (webglOk) {
+          const loaded = await loadThreeSequential();
+          if (loaded) {
+            try {
+              activeRenderer = initWebGLRenderer();
+              state.engine = 'webgl';
+              engineBadge.textContent = 'Motor: WebGL Three.js';
+              engineBadge.className = 'hud-glass rounded-xl px-2.5 py-1 text-[10px] font-bold text-emerald-300 border-emerald-400/30';
+              logDiag('Motor WebGL Three.js iniciado correctamente.');
+            } catch (err) {
+              logDiag(`Fallo al crear escena WebGL: ${err.message}`);
+            }
+          }
+        } else {
+          logDiag('WebGL no disponible en este dispositivo/contexto.');
+        }
+
+        if (!activeRenderer) {
+          activeRenderer = initSoftwareRenderer();
+          state.engine = 'software';
+          engineBadge.textContent = 'Motor: Software 3D Fallback';
+          engineBadge.className = 'hud-glass rounded-xl px-2.5 py-1 text-[10px] font-bold text-amber-300 border-amber-400/30';
+          logDiag('Software 3D Fallback activado automáticamente.');
+          showToast('Modo Software 3D activado (sin WebGL).');
+        }
+
+        function handleResize() {
+          const w = window.innerWidth;
+          const h = window.innerHeight;
+          state.verticalSplit = w >= h || w >= 640;
+
+          divider.classList.toggle('vertical', state.verticalSplit);
+          divider.classList.toggle('horizontal', !state.verticalSplit);
+
+          if (state.verticalSplit) {
+            divider.style.left = `${Math.floor(w / 2)}px`;
+            divider.style.top = '0';
+          } else {
+            divider.style.top = `${Math.floor(h / 2)}px`;
+            divider.style.left = '0';
+          }
+          activeRenderer.resize(w, h);
+        }
+
+        window.addEventListener('resize', handleResize);
+        handleResize();
+
+        if ('ontouchstart' in window || window.innerWidth < 700) {
+          state.touchEnabled = true;
+          touchControls.classList.remove('hidden');
+          touchControls.classList.add('flex');
+          toggleTouchBtn.textContent = '📱 Táctil: ON';
+        }
+
+        let lastTime = performance.now();
+        function loop(now) {
+          requestAnimationFrame(loop);
+          const dt = Math.min(0.05, (now - lastTime) / 1000);
+          lastTime = now;
+          state.elapsed += dt;
+
+          updateHazards(dt);
+
+          if (state.mode === 'playing') {
+            state.timeLeft = Math.max(0, state.timeLeft - dt);
+            updatePlayer(player1, true, dt);
+            updatePlayer(player2, false, dt);
+
+            if (player1.boarded && player2.boarded) {
+              finishGame(true, '¡ESCAPE ÉPICO COMPLETADO!', 'Ambos jugadores salieron de la cabaña, cruzaron la isla y subieron al barco.');
+            } else if (state.timeLeft <= 0) {
+              finishGame(false, '¡LA ERUPCIÓN ALCANZÓ LA ISLA!', 'Se acabó el tiempo. Reinicien para intentarlo de nuevo.');
+            }
+          }
+
+          const dangerPct = (1 - state.timeLeft / CONFIG.escapeDuration) * 100;
+          dangerBar.style.width = `${dangerPct.toFixed(1)}%`;
+          timerLabel.textContent = `${state.timeLeft.toFixed(1)}s`;
+
+          const d1 = Math.max(0, Math.hypot(player1.x - CONFIG.shipPos.x, player1.z - CONFIG.shipPos.z) - CONFIG.shipBoardRadius);
+          const d2 = Math.max(0, Math.hypot(player2.x - CONFIG.shipPos.x, player2.z - CONFIG.shipPos.z) - CONFIG.shipBoardRadius);
+          p1DistEl.textContent = player1.boarded ? 'A BORDO' : `${Math.round(d1)}m`;
+          p2DistEl.textContent = player2.boarded ? 'A BORDO' : `${Math.round(d2)}m`;
+          p1StatusEl.textContent = player1.boarded ? 'A BORDO' : (player1.crouching ? 'AGACHADO' : 'CORRIENDO');
+          p2StatusEl.textContent = player2.boarded ? 'A BORDO' : (player2.crouching ? 'AGACHADO' : 'CORRIENDO');
+          p1StaminaEl.style.width = `${player1.stamina.toFixed(0)}%`;
+          p2StaminaEl.style.width = `${player2.stamina.toFixed(0)}%`;
+
+          activeRenderer.render(dt);
+        }
+
+        requestAnimationFrame(loop);
+      }
+
+      boot();
+    })();
+  </script>
+</body>
+</html>
